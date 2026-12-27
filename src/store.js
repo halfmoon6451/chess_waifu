@@ -1,0 +1,75 @@
+// 저장소. 프로토타입은 브라우저 localStorage를 DB로 쓴다. 바꿀 때는 이 파일만 고치면 된다.
+import { RULES, stageOf } from './rules.js';
+
+const KEY = 'chess-waifu/v1';
+
+const fresh = () => ({
+  rating: null, // 첫 화면에서 고른다
+  settings: { scenes: 3 },
+  chars: {}, // id → { affection, day, dayLoss, dayChat, seen: [] }
+  games: [],
+  chats: {}, // id → [{ role, content }]
+  current: null, // 진행 중인 대국 { charId, color, moves }
+});
+
+export let state = load();
+
+function load() {
+  try {
+    return { ...fresh(), ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
+  } catch {
+    return fresh();
+  }
+}
+
+/** 저장에 실패하면 false */
+export function save() {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(state));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function reset() {
+  state = fresh();
+  save();
+}
+
+const today = () => new Date().toLocaleDateString('sv');
+
+export function charState(id, day = today()) {
+  const c = (state.chars[id] ??= { affection: 0, seen: [] });
+  if (c.day !== day) Object.assign(c, { day, dayLoss: 0, dayChat: 0 });
+  return c;
+}
+
+export const stage = (id) => stageOf(charState(id).affection);
+
+/**
+ * 호감도를 바꾸고 실제로 바뀐 양을 돌려준다.
+ * @param {'loss'|'chat'|null} capped 하루 상한이 있는 종류
+ */
+export function addAffection(id, amount, capped = null) {
+  const c = charState(id);
+  let n = amount;
+  if (capped && n > 0) {
+    const [used, cap] = capped === 'loss' ? ['dayLoss', RULES.lossCapPerDay] : ['dayChat', RULES.chatCapPerDay];
+    n = Math.max(0, Math.min(n, cap - c[used]));
+    c[used] += n;
+  }
+  const before = c.affection;
+  c.affection = Math.max(0, Math.min(RULES.max, before + n));
+  return c.affection - before;
+}
+
+/** 새로 열린 이벤트의 키. 한 번 돌려준 이벤트는 다시 열리지 않는다. */
+export function newEvents(id, firstWin = false) {
+  const c = charState(id);
+  const keys = firstWin ? ['firstWin'] : [];
+  for (let s = 2; s <= stageOf(c.affection); s++) keys.push(String(s));
+  const out = keys.filter((k) => !c.seen.includes(k));
+  c.seen.push(...out);
+  return out;
+}

@@ -7,9 +7,12 @@ export const RULES = {
   recovered: 40, // 마지막 블런더 뒤 이 승률을 회복했으면 대패가 아니다
   lowEnd: 25, // 대국이 끝날 때 승률이 이 이하라야 대패
   delta: { closeWin: 10, crushWin: 8, win: 6, draw: 1, closeLoss: 4, loss: 1, rout: -1 },
-  underdogBonus: { mid: 1, far: 6 },
-  favoriteWin: { mid: 2, far: 1 },
+  underdogBonus: { mid: 1, far: 4 }, // 상대가 201~400 / 400 초과로 높을 때 승리에 더한다. 약한 상대라고 깎지는 않는다
+  dayRates: [1, 0.5], // 같은 캐릭터와 하루 1판째, 2판째에 곱한다(내림). 그 뒤로는 dayFloor 고정
+  dayFloor: 1,
   reviewBonus: 2,
+  reviewMinPlies: 40, // 양쪽 합쳐 이만큼 둔 대국만 복기 보너스를 준다
+  reviewCapPerDay: 3, // 복기 보너스의 캐릭터별 하루 횟수
   max: 200,
   stages: [
     { from: 0, name: '낯섦' },
@@ -92,16 +95,23 @@ export function classify({ wins, color, result, gap, resigned = false }) {
   return { type: wasClose(wins, mine.length, gap) ? 'closeLoss' : 'loss', blunders: mine.length };
 }
 
-/** 하루 상한을 빼고, 이 결과로 바뀌는 호감도 */
-export function affectionDelta(type, gap, gamesPlayed = Infinity) {
+/**
+ * 하루 상한을 빼고, 이 결과로 바뀌는 호감도. 복기 보너스는 따로다.
+ * @param nth 이 캐릭터와 오늘 몇 판째인지 (1부터)
+ */
+export function affectionDelta(type, gap, gamesPlayed = Infinity, nth = 1) {
   if (type === 'void') return 0;
-  if (type.endsWith('in')) {
-    if (gap < -400) return RULES.favoriteWin.far;
-    if (gap < -200) return RULES.favoriteWin.mid;
-    return RULES.delta[type] + (gap > 400 ? RULES.underdogBonus.far : gap > 200 ? RULES.underdogBonus.mid : 0);
-  }
-  if (type === 'rout' && (gap > 400 || gamesPlayed < RULES.graceGames)) return 0;
-  return RULES.delta[type];
+  if (type === 'rout') return gap > 400 || gamesPlayed < RULES.graceGames ? 0 : RULES.delta.rout;
+  const bonus = !type.endsWith('in') ? 0 : gap > 400 ? RULES.underdogBonus.far : gap > 200 ? RULES.underdogBonus.mid : 0;
+  const full = RULES.delta[type] + bonus;
+  const rate = RULES.dayRates[nth - 1];
+  return rate === undefined ? RULES.dayFloor : Math.max(RULES.dayFloor, Math.floor(full * rate));
+}
+
+/** 이 대국의 복기를 마치면 받을 보너스. 못 받으면 blocked에 이유가 들어간다. */
+export function reviewBonus({ plies, reviewed, paidToday }) {
+  const blocked = reviewed ? 'done' : plies < RULES.reviewMinPlies ? 'short' : paidToday >= RULES.reviewCapPerDay ? 'cap' : null;
+  return { amount: blocked ? 0 : RULES.reviewBonus, blocked };
 }
 
 export function stageOf(affection) {

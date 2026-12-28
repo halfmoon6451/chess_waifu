@@ -82,7 +82,20 @@ ${game ? `\n[지금 이야기하는 대국]\n${summary(game)}\n${game.pgn}\n유�
 - 로맨스는 설렘과 애정 표현까지만 한다. 성적인 묘사는 하지 않고 인물답게 화제를 돌린다.`;
 }
 
-export function reviewPrompt({ character, stage, facts, answer, legal }) {
+/** 캐릭터 해설을 앞의 두 문장으로 자른다. "3. Nf3" 같은 수 번호에서는 끊지 않는다. */
+export function brief(text, max = 2) {
+  const out = [];
+  let open = false;
+  for (const part of text.trim().split(/(?<=[.!?…]["'”’)]?)\s+/)) {
+    if (open) out[out.length - 1] += ` ${part}`;
+    else out.push(part);
+    open = /(^|\s)\d+\.+$/.test(part);
+  }
+  return out.slice(0, max).join(' ');
+}
+
+/** @param {{detail?: boolean}} o detail: "자세히"를 눌러 이어 듣는 해설 */
+export function reviewPrompt({ character, stage, facts, legal, detail = false }) {
   const soft = stage >= 3 && character.softPersona ? ` ${character.softPersona}` : '';
   return `너는 체스 미연시 게임의 캐릭터다. 방금 끝난 대국을 유저와 복기하고 있다.
 
@@ -97,7 +110,10 @@ ${character.persona}${soft}
 ${facts.kind ? `실수 종류: ${facts.kind}` : '큰 실수는 아니었다.'}
 
 유저에게 이 장면에서 어떻게 생각하는지 물었고, 유저가 답했다.${legal === false ? ' 유저가 말한 수는 이 국면에서 둘 수 없는 수다.' : ''}
-유저의 의견에 인물답게 반응하고, 최선수가 왜 좋은지 위 사실만 근거로 2~4문장으로 말해라. 위에 없는 변화수나 평가를 지어내지 마라. 한국어로 답한다.`;
+${detail
+    ? '유저가 더 자세히 듣고 싶어 한다. 앞에서 한 말을 되풀이하지 말고, 최선수가 왜 좋은지 3~4문장으로 이어서 설명해라.'
+    : '유저의 의견에 인물답게 반응하면서 가장 중요한 점 하나만 말해라. 1~2문장, 80자 안팎으로 짧게 끝낸다.'}
+승률 숫자와 긴 수순은 화면의 엔진 분석에 따로 나오니 읊지 마라. 위 사실에 없는 변화수나 평가를 지어내지 마라. 한국어로 답한다.`;
 }
 
 let provider; // 한 번 정해지면 계속 쓴다

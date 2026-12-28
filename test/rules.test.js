@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classify, affectionDelta, stageOf, nextRating } from '../src/rules.js';
+import { classify, affectionDelta, reviewBonus, stageOf, nextRating } from '../src/rules.js';
 
 // 유저(백)의 승률 기록을 만든다. [수 번호, 승률]을 주면 다음 지정까지 그대로 유지한다.
 function wins(plies, points) {
@@ -81,10 +81,33 @@ test('호감도 표', () => {
     ['win', 'closeWin', 'crushWin', 'draw', 'closeLoss', 'loss', 'rout'].map((t) => d(t)),
     [6, 10, 8, 1, 4, 1, -1],
   );
-  assert.deepEqual([200, 201, 400, 401].map((g) => d('win', g)), [6, 7, 7, 12]);
-  assert.deepEqual([-200, -201, -400, -401].map((g) => d('closeWin', g)), [10, 2, 2, 1]);
+  assert.deepEqual([200, 201, 400, 401].map((g) => d('win', g)), [6, 7, 7, 10]);
+  assert.deepEqual([-201, -401].flatMap((g) => ['win', 'closeWin', 'crushWin'].map((t) => d(t, g))), [6, 10, 8, 6, 10, 8]);
   assert.equal(d('rout', 401), 0);
   assert.equal(affectionDelta('rout', 0, 1), 0);
+});
+
+test('같은 캐릭터와 하루에 여러 판 두면 줄어든다: 수정안의 표', () => {
+  const row = (type, gap = 0) => [1, 2, 3, 4].map((nth) => affectionDelta(type, gap, Infinity, nth));
+  assert.deepEqual(row('win', -500), [6, 3, 1, 1]);
+  assert.deepEqual(row('closeWin', -300), [10, 5, 1, 1]);
+  assert.deepEqual(row('crushWin', -300), [8, 4, 1, 1]);
+  assert.deepEqual(row('win'), [6, 3, 1, 1]);
+  assert.deepEqual(row('win', 300), [7, 3, 1, 1]);
+  assert.deepEqual(row('win', 500), [10, 5, 1, 1]);
+  assert.deepEqual(row('closeLoss'), [4, 2, 1, 1]);
+  assert.deepEqual(row('loss'), [1, 1, 1, 1]);
+  assert.deepEqual(row('rout'), [-1, -1, -1, -1]);
+  assert.deepEqual(row('draw'), [1, 1, 1, 1]);
+});
+
+test('복기 보너스는 40수 이상, 캐릭터별 하루 3회, 대국마다 한 번', () => {
+  const b = (plies, paidToday = 0, reviewed = false) => reviewBonus({ plies, paidToday, reviewed });
+  assert.deepEqual(b(40), { amount: 2, blocked: null });
+  assert.deepEqual(b(39), { amount: 0, blocked: 'short' });
+  assert.equal(b(60, 2).amount, 2);
+  assert.deepEqual(b(60, 3), { amount: 0, blocked: 'cap' });
+  assert.deepEqual(b(60, 0, true), { amount: 0, blocked: 'done' });
 });
 
 test('호감도 단계 경계', () => {

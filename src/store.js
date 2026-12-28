@@ -6,7 +6,7 @@ const KEY = 'chess-waifu/v1';
 const fresh = () => ({
   rating: null, // 첫 화면에서 고른다
   settings: { scenes: 3 },
-  chars: {}, // id → { affection, day, dayLoss, dayChat, seen: [] }
+  chars: {}, // id → { affection, day, dayLoss, dayChat, dayGames, dayReviews, seen: [] }
   games: [],
   chats: {}, // id → [{ role, content }]
   current: null, // 진행 중인 대국 { charId, color, moves }
@@ -41,7 +41,10 @@ const today = () => new Date().toLocaleDateString('sv');
 
 export function charState(id, day = today()) {
   const c = (state.chars[id] ??= { affection: 0, seen: [] });
-  if (c.day !== day) Object.assign(c, { day, dayLoss: 0, dayChat: 0 });
+  if (c.day !== day) Object.assign(c, { day, dayLoss: 0, dayChat: 0, dayGames: 0, dayReviews: 0 });
+  // 이 항목들이 생기기 전에 저장된 기록
+  c.dayGames ??= 0;
+  c.dayReviews ??= 0;
   return c;
 }
 

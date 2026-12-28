@@ -3,16 +3,23 @@
 <head>
 <meta charset="utf-8">
 <title>체스 미연시 프로토타입</title>
-<meta name="claude:search" content="체스 봇 세 명(하루, 유나, 바비)과 대국하고 호감도를 쌓는 체스 미연시 프로토타입 게임. 체스판에서 두고, 끝난 대국을 캐릭터와 복기하고, 채팅으로 대화한다. 디자인 없이 기본 버튼과 체스판만 있는 기능 확인용 화면이다.">
+<meta name="claude:search" content="체스 봇 세 명(하루, 유나, 바비)과 대국하고 호감도를 쌓는 체스 미연시 프로토타입 게임. 석양의 체스 카페에서 캐릭터를 고르고, 대화창에서 대국을 시작하고, 끝난 대국을 캐릭터와 복기한다.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header>
-  <h1>체스 미연시 <small>프로토타입</small></h1>
-  <nav id="nav"></nav>
-</header>
-<main id="main"><p>불러오는 중</p></main>
+<div id="stage">
+  <header>
+    <div>
+      <h1>딥블루 체스클럽</h1>
+      <p id="greeting">오늘은 누구와 둘까요?</p>
+    </div>
+    <span id="rating"></span>
+    <nav id="nav"></nav>
+  </header>
+  <main id="main"><p>불러오는 중</p></main>
+</div>
+<p id="rotate">화면을 가로로 돌리면 크게 볼 수 있어.</p>
 <dialog id="dialog"></dialog>
 <script type="module" src="src/app.js"></script>
 </body>

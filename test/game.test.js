@@ -6,7 +6,7 @@ import { chooseMove, hangsQueen, moveLoss, pickHumanlike } from '../src/bot.js';
 import { byId } from '../src/characters.js';
 import { cpToWin } from '../src/engine.js';
 import { analysePosition, lessonOf, mistakeKind, pickScenes, sceneFacts } from '../src/analysis.js';
-import { mentionedGame, recent, systemPrompt } from '../src/chat.js';
+import { brief, mentionedGame, recent, reviewPrompt, systemPrompt } from '../src/chat.js';
 import { nodeEngine } from '../scripts/node-engine.mjs';
 
 const after = (sans) => {
@@ -94,6 +94,21 @@ test('학자의 메이트: 분석, 실수 종류, 복기 장면, 대화 프롬�
   const ask = (message) => systemPrompt({ character: byId('haru'), stage: 1, affection: 0, rating: 800, games, message });
   assert.ok(!ask('안녕').includes('Qxf7#'), '평소에는 기보를 넣지 않는다');
   assert.ok(ask('아까 그 판 어땠어?').includes('Qxf7#'));
+});
+
+test('복기 해설은 두 문장까지만 보여주고, 수 번호에서는 자르지 않는다', () => {
+  assert.equal(brief('좋아! 나이트가 살아나. 그리고 더 있어. 또 있어.'), '좋아! 나이트가 살아나.');
+  assert.equal(brief('여기는 3. Nf3 두는 게 좋아. 중앙을 잡거든! 끝.'), '여기는 3. Nf3 두는 게 좋아. 중앙을 잡거든!');
+  assert.equal(brief('정확해.'), '정확해.');
+  const facts = { fen: '', label: '3.', played: 'a3', best: 'Nf3', bestLine: ['Nf3'], refutation: [], before: 50, after: 40, kind: null };
+  const ask = (detail) => reviewPrompt({ character: byId('haru'), stage: 1, facts, detail });
+  assert.match(ask(false), /80자/);
+  assert.doesNotMatch(ask(true), /80자/);
+});
+
+test('표시 레이팅과 엔진 설정은 따로다', () => {
+  assert.deepEqual([byId('yuna').rating, byId('yuna').uciElo], [1320, 1500]);
+  assert.deepEqual([byId('bobby').rating, byId('bobby').uciElo], [1800, 1800]);
 });
 
 test('대화 기록은 유저 메시지부터 시작한다', () => {

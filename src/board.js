@@ -2,7 +2,6 @@
 import { Chess } from '../vendor/chess.js/chess.js';
 import { h, ask } from './dom.js';
 
-const GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
 const NAME = { k: '킹', q: '퀸', r: '룩', b: '비숍', n: '나이트', p: '폰' };
 
 export class Board {
@@ -31,7 +30,6 @@ export class Board {
       const p = chess.get(sq);
       const target = targets.some((m) => m.to === sq);
       const cls = [chess.squareColor(sq)];
-      if (p) cls.push(p.color === 'w' ? 'white' : 'black');
       if (this.last && [this.last.slice(0, 2), this.last.slice(2, 4)].includes(sq)) cls.push('last');
       if (p?.type === 'k' && p.color === chess.turn() && chess.inCheck()) cls.push('check');
       if (sq === this.picked) cls.push('picked');
@@ -39,7 +37,7 @@ export class Board {
       const who = p ? ` ${p.color === 'w' ? '백' : '흑'} ${NAME[p.type]}` : '';
       cells.push(
         h('button', { class: cls.join(' '), 'data-sq': sq, 'aria-label': sq + who, onclick: () => this.#click(sq) }, [
-          p ? `${GLYPH[p.type]}\uFE0E` : '',
+          p ? h('span', { class: `piece ${p.color}${p.type}` }) : '',
           f === files[0] || r === ranks[7] ? h('span', { class: 'coord' }, sq) : '',
         ]),
       );

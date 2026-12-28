@@ -7,12 +7,15 @@ import { fileURLToPath } from 'node:url';
 const ROOT = fileURLToPath(new URL('.', import.meta.url));
 const PORT = Number(process.env.PORT ?? 3000);
 const MODEL = process.env.CHAT_MODEL ?? 'claude-opus-5-6';
-const PUBLIC = /^\/(index\.html|style\.css|(src|vendor)\/[\w./-]+)$/;
+const PUBLIC = /^\/(index\.html|style\.css|(src|vendor|assets)\/[\w./-]+)$/;
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.wasm': 'application/wasm',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
 };
 
 let client = null;

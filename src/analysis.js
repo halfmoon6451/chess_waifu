@@ -140,6 +140,7 @@ export function sceneFacts(game, ply) {
     best: toSan(fen, lines[0].pv.slice(0, 1))[0],
     bestLine: toSan(fen, lines[0].pv),
     second: lines[1] ? toSan(fen, lines[1].pv.slice(0, 1))[0] : null,
+    secondWin: lines[1] ? mine(lines[1].win) : null,
     refutation: next.lines[0] ? toSan(fenAt(game.moves, ply + 1), next.lines[0].pv) : [],
     before: mine(game.evals[ply].win),
     after: mine(next.win),
@@ -148,10 +149,16 @@ export function sceneFacts(game, ply) {
   };
 }
 
+/** 이 수가 최선수이거나 최선수와 거의 같은가. win은 이 수를 둔 뒤의 유저 승률이다. */
+export const isGood = (f, san, win) => san === f.best || f.before - win < RULES.goodEnough;
+
+/** 장면에서 이미 계산해 둔 수의 승률. 모르는 수면 undefined */
+export const knownWin = (f, san) => ({ [f.played]: f.after, [f.second]: f.secondWin, [f.best]: f.before })[san];
+
 export function explain(f) {
   const best = `엔진 최선수는 ${f.best} (승률 ${f.before}%). 이어지는 수순: ${f.bestLine.join(' ')}`;
   if (f.played === f.best) return `실전에서 둔 ${f.played}, 바로 그 수가 엔진 최선수야. 승률 ${f.after}%.`;
-  if (f.drop < 5) return `${best}\n실전의 ${f.played}도 승률 ${f.after}%로 거의 차이가 없어.`;
+  if (f.drop < RULES.goodEnough) return `${best}\n실전의 ${f.played}도 승률 ${f.after}%로 거의 차이가 없어.`;
   const answer = f.refutation.length ? ` 상대의 최선 응수는 ${f.refutation.slice(0, 3).join(' ')}.` : '';
   return `${best}\n실전의 ${f.played} 뒤에는 승률이 ${f.after}%로 ${f.drop}%p 떨어졌어.${f.kind ? ` (${f.kind})` : ''}${answer}`;
 }
@@ -159,6 +166,6 @@ export function explain(f) {
 /** 복기를 마칠 때 남기는 한 줄 */
 export function lessonOf(game, scenes) {
   const worst = scenes.map((s) => sceneFacts(game, s.ply)).sort((a, b) => b.drop - a.drop)[0];
-  if (!worst || worst.drop < 5) return `${game.opening}에서 큰 실수 없이 뒀다.`;
+  if (!worst || worst.drop < RULES.goodEnough) return `${game.opening}에서 큰 실수 없이 뒀다.`;
   return `${worst.label} ${worst.played} 대신 ${worst.best}${worst.kind ? ` (${worst.kind})` : ''}.`;
 }

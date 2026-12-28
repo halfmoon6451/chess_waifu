@@ -13,6 +13,8 @@ export const RULES = {
   reviewBonus: 2,
   reviewMinPlies: 40, // 양쪽 합쳐 이만큼 둔 대국만 복기 보너스를 준다
   reviewCapPerDay: 3, // 복기 보너스의 캐릭터별 하루 횟수
+  goodEnough: 5, // 최선수보다 승률이 이만큼(%p) 미만으로 낮으면 그 수도 좋은 수로 본다
+  keepGames: 5, // 캐릭터마다 원본을 남기는 최근 대국 수
   max: 200,
   stages: [
     { from: 0, name: '낯섦' },

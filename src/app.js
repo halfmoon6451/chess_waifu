@@ -6,9 +6,10 @@ import { chooseMove } from './bot.js';
 import { CHARACTERS, EVENTS, byId, line } from './characters.js';
 import { openingName } from './openings.js';
 import { affectionDelta, blundersOf, classify, nextRating, RESULT_NAMES, reviewBonus, RULES } from './rules.js';
-import { Analyst, analysePosition, explain, fenAt, lessonOf, moveLabel, pickScenes, sceneFacts, toSan } from './analysis.js';
-import { brief, connect, mistakeStats, openingStats, recent, reviewPrompt, summary, systemPrompt } from './chat.js';
-import { addAffection, charState, newEvents, reset, save, stage, state } from './store.js';
+import { Analyst, analysePosition, explain, fenAt, isGood, knownWin, lessonOf, moveLabel, pickScenes, sceneFacts, toSan } from './analysis.js';
+import { brief, connect, recent, reviewPrompt, summary, systemPrompt } from './chat.js';
+import { addAffection, addGame, charState, newEvents, reset, save, stage, state } from './store.js';
+import { mistakeStats, openingStats, recordWith } from './totals.js';
 
 const main = document.getElementById('main');
 const TABS = [['home', '캐릭터'], ['play', '대국'], ['records', '기록'], ['settings', '설정']];
@@ -121,20 +122,26 @@ async function openEvents(c, firstWin = false) {
 
 // ---------- 대국 ----------
 
-let game = null; // { chess, moves, board, analyst, thinking, over, progress, result }
+let game = null; // { chess, moves, board, analyst, over, ending, progress, result }
 
 async function pickColor(charId) {
   const color = await ask('어느 쪽으로 둘래?', [['백', 'w'], ['흑', 'b'], ['무작위', Math.random() < 0.5 ? 'w' : 'b']]);
   if (color) startGame(charId, color);
 }
 
+/** 끝났지만 아직 분석이 안 끝나 기록되지 않은 대국인가 */
+const ending = () => Boolean(state.current && (state.current.resigned || game?.over));
+
 async function startGame(charId, color) {
-  if (state.current) {
+  if (ending()) {
+    go('play');
+    await endGame();
+  } else if (state.current) {
     const ok = await ask('두던 대국이 있어', [['이어서 두기', 'keep'], ['기권하고 새로 두기', 'new']]);
     if (!ok) return;
     go('play');
     if (ok === 'keep') return;
-    await endGame('resign');
+    await resign();
   }
   state.current = { charId, color, moves: [] };
   game = null;
@@ -152,8 +159,18 @@ function resume() {
   bot.newGame();
   judge.newGame();
   game.analyst.sync(moves);
-  if (chess.isGameOver()) endGame();
+  if (chess.isGameOver() || state.current.resigned) endGame();
   else botTurn();
+}
+
+/** 기권은 분석을 기다리지 않고 바로 저장한다. 새로고침해도 되돌릴 수 없다. */
+function resign() {
+  if (!game) resume();
+  if (!game.over) {
+    state.current.resigned = true;
+    persist();
+  }
+  return endGame();
 }
 
 const opponent = (c, note = c.role) => h('div', { class: `opponent ${c.id}` }, [portrait(c, 'bust'), h('div', {}, [h('h2', {}, `${c.name} ${c.rating}`), h('p', { class: 'note' }, note)])]);
@@ -171,7 +188,7 @@ function play() {
   else {
     side.push(
       h('p', { 'aria-live': 'polite' }, mine ? `네 차례야 (${g.color === 'w' ? '백' : '흑'})${g.chess.inCheck() ? ', 체크!' : ''}` : `${c.name} 생각 중`),
-      h('button', { onclick: async () => { if (await ask('정말 기권할래?', [['기권', true], ['계속 두기', null]])) endGame('resign'); } }, '기권'),
+      h('button', { onclick: async () => { if (await ask('정말 기권할래?', [['기권', true], ['계속 두기', null]])) resign(); } }, '기권'),
     );
   }
   side.push(moveList(g.chess.history()));
@@ -220,19 +237,23 @@ function endReason(chess, resigned) {
   return '50수 무승부';
 }
 
-async function endGame(how) {
+/** 대국을 마무리한다. 여러 번 불러도 한 번만 처리하고, 끝날 때까지 기다릴 수 있다. */
+function endGame() {
   if (!game) resume();
-  const g = game;
-  if (g.over) return;
+  return (game.ending ??= finishGame(game));
+}
+
+async function finishGame(g) {
   g.over = true;
   if (view === 'play') render();
   const c = byId(g.charId);
-  const resigned = how === 'resign';
+  const resigned = Boolean(state.current.resigned);
   const evals = await g.analyst.finish(g.moves, (n, all) => {
     g.progress = `대국을 분석하는 중 (${n}/${all})`;
     const el = document.getElementById('progress');
     if (el) el.textContent = g.progress;
   });
+  if (g !== game) return; // 분석하는 동안 기록을 모두 지웠다
   const result = resigned || (g.chess.isCheckmate() && g.chess.turn() === g.color) ? 'loss' : g.chess.isCheckmate() ? 'win' : 'draw';
   const gap = c.rating - state.rating;
   const wins = evals.map((e) => (g.color === 'w' ? e.win : 100 - e.win));
@@ -244,8 +265,8 @@ async function endGame(how) {
     if (view === 'play') render();
     return;
   }
-  const played = state.games.length;
-  const firstWin = result === 'win' && !state.games.some((x) => x.charId === c.id && x.result === 'win');
+  const played = state.totals.games;
+  const firstWin = result === 'win' && !recordWith(state.totals, c.id).win;
   const nth = ++charState(c.id).dayGames;
   const wanted = affectionDelta(type, gap, played, nth);
   const delta = addAffection(c.id, wanted, result === 'loss' ? 'loss' : null);
@@ -263,7 +284,7 @@ async function endGame(how) {
     id: played + 1, date: Date.now(), charId: c.id, color: g.color, result, type, reason, blunders, delta, gap,
     ratingBefore: before, ratingAfter: state.rating, opening: openingName(sans), moves: g.moves, sans, evals, pgn: g.chess.pgn(), reviewed: false, lesson: null,
   };
-  state.games.push(record);
+  addGame(record);
   g.result = { record, c, nth, decayed: wanted < affectionDelta(type, gap, played), capped: delta < wanted && wanted > 0 };
   persist();
   if (view === 'play') render();
@@ -320,13 +341,29 @@ function nextScene() {
   const name = `${rv.facts.label} ${why}`;
   rv.log.push(say(c.name, `${name}.\n${line(c, 'reviewStart', stage(c.id))}`));
   // 선택지: 실전 수, 최선수, 두 번째 후보. 순서로 답이 드러나지 않게 이름순으로 둔다.
-  rv.choices = [...new Set([rv.facts.played, rv.facts.best, rv.facts.second].filter(Boolean))].sort();
+  rv.choices = [...new Set([rv.facts.played, rv.facts.best, rv.facts.second].filter(Boolean))].sort()
+    .map((san) => ({ san, uci: new Chess(rv.facts.fen).move(san).lan }));
+}
+
+/** 장면에서 유저가 고른 수의 승률과 반응. 버튼, 직접 말하기, 보드에서 둬보기가 모두 같은 기준을 쓴다. */
+async function judgeMove(r, ply, san, uci) {
+  const f = r.facts;
+  let win = knownWin(f, san);
+  let reply = [];
+  if (win === undefined || uci === r.trial?.last) {
+    const e = await analysePosition(judge, [...r.g.moves.slice(0, ply), uci]);
+    win ??= Math.round(r.g.color === 'w' ? e.win : 100 - e.win);
+    reply = e.lines[0]?.pv ?? [];
+  }
+  const good = isGood(f, san, win);
+  return { san, win, good, reply, key: san === f.best ? 'reviewGood' : good ? 'reviewAlso' : 'reviewBad' };
 }
 
 async function answer(text) {
   const r = rv;
   const c = byId(r.g.charId);
   const f = r.facts;
+  const scene = r.scenes[r.i];
   const s = stage(c.id);
   r.answered = true;
   // 답에 적힌 수를 찾는다. 체스 기호로 보이지만 둘 수 없는 수면 legal이 false가 된다.
@@ -334,17 +371,22 @@ async function answer(text) {
   let move = null;
   if (token) {
     try {
-      move = new Chess(f.fen).move(token).san;
+      move = new Chess(f.fen).move(token);
     } catch {
       // 둘 수 없는 수
     }
   }
-  const verdict = move ? line(c, move === f.best ? 'reviewGood' : 'reviewBad', s) : token ? '그 수는 이 장면에서 둘 수 없어.' : '';
-  const reply = say(c.name, verdict || '...');
+  const reply = say(c.name, move ? '생각 중' : '...');
   const engine = engineNote(explain(f));
   const more = h('button', { class: 'more', disabled: true }, '자세히');
   r.log.push(say('나', text, 'me'), reply, more, engine);
   render();
+  const chosen = move && (await judgeMove(r, scene.ply, move.san, move.lan));
+  const verdict = move ? line(c, chosen.key, s) : token ? '그 수는 이 장면에서 둘 수 없어.' : '';
+  if (verdict) reply.lastChild.textContent = verdict;
+  if (move && move.san !== f.best && move.san !== f.played) {
+    engine.lastChild.textContent += `\n네가 고른 ${move.san}: 승률 ${chosen.win}%${chosen.good ? '로 최선수와 거의 같아.' : '.'}`;
+  }
   const ai = await connect();
   if (!ai) {
     if (!verdict) reply.remove();
@@ -354,7 +396,7 @@ async function answer(text) {
     return;
   }
   const legal = token ? Boolean(move) : undefined;
-  const talk = (detail, messages) => ai(reviewPrompt({ character: c, stage: s, facts: f, legal, detail }), messages);
+  const talk = (detail, messages) => ai(reviewPrompt({ character: c, stage: s, facts: f, legal, chosen, detail }), messages);
   const asked = [{ role: 'user', content: text }];
   reply.lastChild.textContent = '생각 중';
   try {
@@ -393,12 +435,11 @@ async function tryMove(uci) {
   const engine = engineNote('계산 중');
   r.log.push(out, engine);
   render();
-  const e = await analysePosition(judge, moves);
-  const win = Math.round(g.color === 'w' ? e.win : 100 - e.win);
+  const { fen } = r.trial;
+  const { win, key, reply: pv } = await judgeMove(r, scene.ply, san, uci);
   const c = byId(g.charId);
-  const good = san === f.best || f.before - win < 5;
-  const reply = e.lines[0] ? toSan(r.trial.fen, e.lines[0].pv).slice(0, 3).join(' ') : '';
-  out.lastChild.textContent = line(c, good ? 'reviewGood' : 'reviewBad', stage(c.id));
+  const reply = toSan(fen, pv).slice(0, 3).join(' ');
+  out.lastChild.textContent = line(c, key, stage(c.id));
   engine.lastChild.textContent = `${san}: 승률 ${win}% (최선수는 ${f.before}%)${reply ? `, 상대의 최선 응수 ${reply}` : ''}`;
 }
 
@@ -424,11 +465,16 @@ function review() {
   const scene = rv.scenes[rv.i];
   const at = rv.trial ?? { fen: fenAt(g.moves, rv.ply), last: g.moves[rv.ply - 1] };
   const atScene = scene && (rv.trial || rv.ply === scene.ply);
-  rv.board.show({ ...at, color: g.color, movable: Boolean(rv.answered && atScene && !rv.trial) });
   const jump = (ply) => { rv.trial = null; rv.ply = Math.max(0, Math.min(g.moves.length, ply)); render(); };
   const win = rv.trial ? '' : `백 승률 ${pct(g.evals[rv.ply].win)}`;
   // 답하기 전에는 이 장면의 평가와 다음 수를 숨긴다.
   const hide = scene && !rv.answered && !rv.done;
+  rv.board.show({
+    ...at,
+    color: g.color,
+    movable: Boolean(rv.answered && atScene && !rv.trial),
+    arrows: hide ? rv.choices.map((m) => m.uci) : [],
+  });
   const bad = blundersOf(g.evals.map((e) => (g.color === 'w' ? e.win : 100 - e.win)), g.color).map((b) => b.ply);
 
   const side = [opponent(c, `같이 복기하는 중, ${g.opening}`)];
@@ -444,7 +490,9 @@ function review() {
     if (!rv.answered) {
       const input = h('input', { id: 'opinion', placeholder: '직접 말하기 (예: Nf3로 전개하고 싶어)', 'aria-label': '내 의견', autocomplete: 'off' });
       side.push(
-        h('div', { class: 'row' }, rv.choices.map((m) => h('button', { onclick: () => answer(m) }, m))),
+        h('div', { class: 'choices' }, rv.choices.map((m, i) => h('button', { class: `pick-${i + 1}`, onclick: () => answer(m.san) }, [
+          h('span', { class: 'num' }, String(i + 1)), m.san,
+        ]))),
         h('form', { class: 'row', onsubmit: (e) => { e.preventDefault(); if (input.value.trim()) answer(input.value.trim()); } }, [input, h('button', {}, '말하기')]),
       );
     } else {
@@ -465,7 +513,7 @@ function review() {
       h('button', { onclick: (e) => copy(e.target, g.pgn) }, 'PGN 복사'),
     );
   }
-  return h('div', { class: 'split' }, [rv.board.el, h('div', { class: 'panel side' }, side)]);
+  return h('div', { class: 'split' }, [rv.board.el, h('div', { class: 'panel side reviewing' }, side)]);
 }
 
 async function copy(button, text) {
@@ -545,7 +593,7 @@ async function send(c, text) {
     const ai = await connect();
     if (ai) {
       const system = systemPrompt({
-        character: c, stage: stage(c.id), affection: charState(c.id).affection, rating: state.rating, games: state.games, message: text,
+        character: c, stage: stage(c.id), affection: charState(c.id).affection, rating: state.rating, games: state.games, totals: state.totals, message: text,
       });
       reply = await ai(system, recent(history));
       ok = true;
@@ -580,13 +628,17 @@ async function send(c, text) {
 // ---------- 기록 ----------
 
 function records() {
-  if (!state.games.length) return h('section', { class: 'panel narrow' }, '아직 끝난 대국이 없어.');
+  const { totals } = state;
+  if (!totals.games) return h('section', { class: 'panel narrow' }, '아직 끝난 대국이 없어.');
   const list = (rows) => h('ul', {}, rows.map((r) => h('li', {}, r)));
   return h('section', { class: 'panel page' }, [
-    h('h2', {}, '통계'),
-    list(openingStats(state.games).map(([n, r]) => `${n}: ${r.win}승 ${r.draw}무 ${r.loss}패`)),
-    h('p', {}, `자주 하는 실수: ${mistakeStats(state.games).map(([n, k]) => `${n} ${k}회`).join(', ') || '없음'}`),
-    h('h2', {}, '대국'),
+    h('h2', {}, `통계 (전체 ${totals.games}판)`),
+    list(CHARACTERS.map((c) => [c, recordWith(totals, c.id)]).map(([c, r]) => `${c.name}: ${r.win}승 ${r.draw}무 ${r.loss}패`)),
+    h('h3', {}, '오프닝별'),
+    list(openingStats(totals).map(([n, r]) => `${n}: ${r.win}승 ${r.draw}무 ${r.loss}패`)),
+    h('p', {}, `자주 하는 실수: ${mistakeStats(totals).map(([n, k]) => `${n} ${k}회`).join(', ') || '없음'}`),
+    h('h2', {}, '최근 대국'),
+    h('p', { class: 'note' }, `기보와 복기는 캐릭터마다 최근 ${RULES.keepGames}판까지 남아.`),
     h('div', { class: 'scroll' }, h('table', {}, [
       h('thead', {}, h('tr', {}, ['번호', '상대', '결과', '오프닝', '호감도', '복기'].map((t) => h('th', {}, t)))),
       h('tbody', {}, state.games.toReversed().map((g) => h('tr', { title: summary(g) }, [
@@ -627,4 +679,10 @@ function settings() {
 }
 
 if (!save()) persist();
+// 끝난 대국을 분석하다가 창을 닫았으면 이어서 마무리한다.
+if (state.current) {
+  const chess = new Chess();
+  for (const m of state.current.moves) chess.move(m);
+  if (state.current.resigned || chess.isGameOver()) view = 'play';
+}
 render();

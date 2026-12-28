@@ -1,5 +1,6 @@
 // 저장소. 프로토타입은 브라우저 localStorage를 DB로 쓴다. 바꿀 때는 이 파일만 고치면 된다.
 import { RULES, stageOf } from './rules.js';
+import { addToTotals, emptyTotals, keepRecent } from './totals.js';
 
 const KEY = 'chess-waifu/v1';
 
@@ -7,16 +8,21 @@ const fresh = () => ({
   rating: null, // 첫 화면에서 고른다
   settings: { scenes: 3 },
   chars: {}, // id → { affection, day, dayLoss, dayChat, dayGames, dayReviews, seen: [] }
-  games: [],
+  games: [], // 캐릭터마다 최근 RULES.keepGames판만
+  totals: emptyTotals(), // 지운 대국까지 포함한 누적 전적
   chats: {}, // id → [{ role, content }]
-  current: null, // 진행 중인 대국 { charId, color, moves }
+  current: null, // 진행 중인 대국 { charId, color, moves, resigned }
 });
 
 export let state = load();
 
 function load() {
   try {
-    return { ...fresh(), ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
+    const saved = { ...fresh(), ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
+    // 누적 전적이 생기기 전에 저장된 기록은 남아 있는 대국으로 한 번 계산한다.
+    if (saved.games.length && !saved.totals.games) for (const g of saved.games) addToTotals(saved.totals, g);
+    saved.games = keepRecent(saved.games);
+    return saved;
   } catch {
     return fresh();
   }
@@ -35,6 +41,12 @@ export function save() {
 export function reset() {
   state = fresh();
   save();
+}
+
+/** 끝난 대국을 전적에 더하고, 오래된 원본을 지운다. */
+export function addGame(record) {
+  addToTotals(state.totals, record);
+  state.games = keepRecent([...state.games, record]);
 }
 
 const today = () => new Date().toLocaleDateString('sv');

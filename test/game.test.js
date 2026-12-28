@@ -1,12 +1,14 @@
+import { arrowOf, labelSpots } from '../src/board.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Chess } from '../vendor/chess.js/chess.js';
 import { bookMove, openingName, REPERTOIRE } from '../src/openings.js';
 import { chooseMove, hangsQueen, moveLoss, pickHumanlike } from '../src/bot.js';
-import { byId } from '../src/characters.js';
+import { byId, CHARACTERS, line } from '../src/characters.js';
 import { cpToWin } from '../src/engine.js';
-import { analysePosition, lessonOf, mistakeKind, pickScenes, sceneFacts } from '../src/analysis.js';
+import { analysePosition, isGood, knownWin, lessonOf, mistakeKind, pickScenes, sceneFacts } from '../src/analysis.js';
 import { brief, mentionedGame, recent, reviewPrompt, systemPrompt } from '../src/chat.js';
+import { addToTotals, emptyTotals, keepRecent, mistakeStats, openingStats, recordWith } from '../src/totals.js';
 import { nodeEngine } from '../scripts/node-engine.mjs';
 
 const after = (sans) => {
@@ -91,7 +93,14 @@ test('학자의 메이트: 분석, 실수 종류, 복기 장면, 대화 프롬�
   assert.equal(mentionedGame('아까 그 판 말이야', 'haru', games), game);
   assert.equal(mentionedGame('루이로페즈 어려워', 'bobby', games), other);
   assert.equal(mentionedGame('오늘 날씨 좋다', 'haru', games), null);
-  const ask = (message) => systemPrompt({ character: byId('haru'), stage: 1, affection: 0, rating: 800, games, message });
+  const totals = emptyTotals();
+  for (const g of games) addToTotals(totals, g);
+  assert.equal(totals.games, 2);
+  assert.deepEqual(recordWith(totals, 'haru'), { win: 0, draw: 0, loss: 1 });
+  assert.deepEqual(recordWith(totals, 'yuna'), { win: 0, draw: 0, loss: 0 });
+  assert.equal(openingStats(totals).length, 2);
+  assert.equal(mistakeStats(totals)[0][0], '메이트 허용');
+  const ask = (message) => systemPrompt({ character: byId('haru'), stage: 1, affection: 0, rating: 800, games, totals, message });
   assert.ok(!ask('안녕').includes('Qxf7#'), '평소에는 기보를 넣지 않는다');
   assert.ok(ask('아까 그 판 어땠어?').includes('Qxf7#'));
 });
@@ -116,4 +125,45 @@ test('대화 기록은 유저 메시지부터 시작한다', () => {
   assert.equal(recent(long)[0].role, 'user');
   assert.equal(recent(long).at(-1).content, '24');
   assert.equal(recent([{ role: 'user', content: 'a', offline: true }, { role: 'assistant', content: 'b', offline: true }, { role: 'user', content: 'c' }]).length, 1);
+});
+
+test('화살표는 보드 방향에 맞춰 칸 중심을 잇는다', () => {
+  assert.deepEqual(arrowOf('e2e4', 'w'), { x1: 4.5, y1: 6.5, x2: 4.5, y2: 4.5, length: 2 });
+  assert.deepEqual(arrowOf('e2e4', 'b'), { x1: 3.5, y1: 1.5, x2: 3.5, y2: 3.5, length: 2 });
+  assert.deepEqual(arrowOf('a7a8q', 'w'), { x1: 0.5, y1: 1.5, x2: 0.5, y2: 0.5, length: 1 });
+});
+
+test('캐릭터마다 최근 5판만 남기고 순서를 지킨다', () => {
+  const games = Array.from({ length: 14 }, (_, i) => ({ id: i + 1, charId: i % 7 === 6 ? 'yuna' : i % 2 ? 'haru' : 'bobby' }));
+  const kept = keepRecent(games);
+  for (const id of ['haru', 'bobby']) assert.equal(kept.filter((g) => g.charId === id).length, 5);
+  assert.deepEqual(kept.filter((g) => g.charId === 'yuna').map((g) => g.id), [7, 14]);
+  assert.deepEqual(kept.map((g) => g.id), kept.map((g) => g.id).toSorted((a, b) => a - b));
+  assert.equal(kept.at(-1).id, 14);
+});
+
+test('최선수와 5%p 미만으로 차이 나는 수도 좋은 수다', () => {
+  const f = { fen: '', label: '16...', played: 'Nb4', best: 'Qc7', second: 'b5', bestLine: ['Qc7'], refutation: [], before: 36, after: 14, secondWin: 32, kind: null };
+  assert.deepEqual(['Qc7', 'b5', 'Nb4', 'a6'].map((m) => knownWin(f, m)), [36, 32, 14, undefined]);
+  assert.ok(isGood(f, 'Qc7', 36) && isGood(f, 'b5', 32));
+  assert.ok(!isGood(f, 'a6', 31) && !isGood(f, 'Nb4', 14));
+  const ask = (chosen) => reviewPrompt({ character: byId('bobby'), stage: 1, facts: f, chosen });
+  assert.match(ask({ san: 'b5', win: 32, good: true }), /b5 \(승률 32%\).*틀렸다고 하지 마라/);
+  assert.match(ask({ san: 'a6', win: 20, good: false }), /눈에 띄게 나쁘다/);
+});
+
+test('세 캐릭터 모두 가까워지면 대사가 달라지고, 연인은 첫인사가 따로 있다', () => {
+  for (const c of CHARACTERS) {
+    for (const key of Object.keys(c.lines)) assert.ok(line(c, key, 1) && line(c, key, 3), `${c.id} ${key}`);
+    for (const key of ['hello', 'win', 'closeLoss', 'loss', 'rout', 'reviewStart', 'reviewAlso', 'reviewBad']) assert.notEqual(line(c, key, 1), line(c, key, 3), `${c.id} ${key}`);
+    assert.notEqual(line(c, 'hello', 5), line(c, 'hello', 4));
+    assert.ok(c.softPersona);
+  }
+});
+
+test('화살표가 엇갈려도 번호끼리 겹치지 않는다', () => {
+  for (const ucis of [['f6d7', 'e7e6', 'h7h5'], ['e4c5', 'e4d6', 'c3d5'], ['a1a4', 'a1a7', 'a1a3']]) {
+    const spots = labelSpots(ucis.map((u) => arrowOf(u, 'b')));
+    spots.forEach(([x, y], i) => spots.slice(0, i).forEach(([a, b]) => assert.ok(Math.hypot(a - x, b - y) >= 0.4, ucis.join(' '))));
+  }
 });

@@ -1,31 +1,12 @@
 // 캐릭터 대화. 프롬프트에는 요약만 넣고, 특정 대국 이야기가 나오면 그 기보만 불러온다.
 import { byId } from './characters.js';
 import { blundersOf, RESULT_NAMES, RULES } from './rules.js';
-import { mistakeKind } from './analysis.js';
+import { mistakeStats, openingStats, played, recordWith } from './totals.js';
 
 const RESULT = { win: '유저 승', loss: '유저 패', draw: '무승부' };
 const HISTORY = 20; // 프롬프트에 넣는 최근 메시지 수
 
 const userWins = (g) => g.evals.map((e) => (g.color === 'w' ? e.win : 100 - e.win));
-
-/** 유저가 자주 하는 실수. 많은 순서. */
-export function mistakeStats(games) {
-  const count = {};
-  for (const g of games) for (const b of blundersOf(userWins(g), g.color)) {
-    const k = mistakeKind(g, b.ply);
-    count[k] = (count[k] ?? 0) + 1;
-  }
-  return Object.entries(count).sort((a, b) => b[1] - a[1]);
-}
-
-export function openingStats(games) {
-  const by = {};
-  for (const g of games) {
-    const o = (by[g.opening] ??= { win: 0, draw: 0, loss: 0 });
-    o[g.result]++;
-  }
-  return Object.entries(by).sort((a, b) => b[1].win + b[1].draw + b[1].loss - (a[1].win + a[1].draw + a[1].loss));
-}
 
 export const summary = (g) =>
   `#${g.id} vs ${byId(g.charId).name}, ${g.opening}, 유저 ${g.color === 'w' ? '백' : '흑'}, ${RESULT[g.result]}(${RESULT_NAMES[g.type]}), ${Math.ceil(g.moves.length / 2)}수, 블런더 ${g.blunders}회`;
@@ -42,11 +23,12 @@ export function mentionedGame(text, charId, games) {
   return null;
 }
 
-export function systemPrompt({ character, stage, affection, rating, games, message }) {
+export function systemPrompt({ character, stage, affection, rating, games, totals, message }) {
   const soft = stage >= 3 && character.softPersona ? ` ${character.softPersona}` : '';
   const mine = games.filter((g) => g.charId === character.id);
-  const openings = openingStats(games).slice(0, 5).map(([n, r]) => `${n} ${r.win}승 ${r.draw}무 ${r.loss}패`);
-  const mistakes = mistakeStats(games).slice(0, 3).map(([n, c]) => `${n} ${c}회`);
+  const us = recordWith(totals, character.id);
+  const openings = openingStats(totals).slice(0, 5).map(([n, r]) => `${n} ${r.win}승 ${r.draw}무 ${r.loss}패`);
+  const mistakes = mistakeStats(totals).slice(0, 3).map(([n, c]) => `${n} ${c}회`);
   const lessons = games.filter((g) => g.lesson).slice(-5).map((g) => `#${g.id}: ${g.lesson}`);
   const game = mentionedGame(message, character.id, games);
   const unlocked = [
@@ -66,10 +48,10 @@ ${character.persona}${soft}
 호감도 단계: ${RULES.stages[stage - 1].name} (${affection}/${RULES.max}). ${unlocked}
 
 [유저의 체스 기록]
-추정 레이팅 ${rating}. 전체 ${games.length}판, 나와 ${mine.length}판.
+추정 레이팅 ${rating}. 전체 ${totals.games}판, 나와 ${played(us)}판(유저 기준 ${us.win}승 ${us.draw}무 ${us.loss}패).
 오프닝별 전적: ${openings.join(', ') || '없음'}
 자주 하는 실수: ${mistakes.join(', ') || '아직 모름'}
-나와의 최근 대국:
+나와의 최근 대국(기보는 이것만 남아 있다):
 ${mine.slice(-5).map((g) => `- ${summary(g)}`).join('\n') || '- 없음'}
 복기에서 배운 것:
 ${lessons.map((l) => `- ${l}`).join('\n') || '- 없음'}
@@ -94,8 +76,11 @@ export function brief(text, max = 2) {
   return out.slice(0, max).join(' ');
 }
 
-/** @param {{detail?: boolean}} o detail: "자세히"를 눌러 이어 듣는 해설 */
-export function reviewPrompt({ character, stage, facts, legal, detail = false }) {
+/**
+ * @param {{chosen?: {san:string, win:number, good:boolean}, detail?: boolean}} o
+ *   chosen: 유저가 고른 수와 그 승률, detail: "자세히"를 눌러 이어 듣는 해설
+ */
+export function reviewPrompt({ character, stage, facts, legal, chosen, detail = false }) {
   const soft = stage >= 3 && character.softPersona ? ` ${character.softPersona}` : '';
   return `너는 체스 미연시 게임의 캐릭터다. 방금 끝난 대국을 유저와 복기하고 있다.
 
@@ -110,7 +95,7 @@ ${character.persona}${soft}
 ${facts.kind ? `실수 종류: ${facts.kind}` : '큰 실수는 아니었다.'}
 
 유저에게 이 장면에서 어떻게 생각하는지 물었고, 유저가 답했다.${legal === false ? ' 유저가 말한 수는 이 국면에서 둘 수 없는 수다.' : ''}
-${detail
+${chosen ? `유저가 고른 수: ${chosen.san} (승률 ${chosen.win}%). ${chosen.san === facts.best ? '엔진 최선수와 같다.' : chosen.good ? '최선수와 거의 차이가 없는 좋은 수다. 틀렸다고 하지 마라.' : '최선수보다 눈에 띄게 나쁘다.'}\n` : ''}${detail
     ? '유저가 더 자세히 듣고 싶어 한다. 앞에서 한 말을 되풀이하지 말고, 최선수가 왜 좋은지 3~4문장으로 이어서 설명해라.'
     : '유저의 의견에 인물답게 반응하면서 가장 중요한 점 하나만 말해라. 1~2문장, 80자 안팎으로 짧게 끝낸다.'}
 승률 숫자와 긴 수순은 화면의 엔진 분석에 따로 나오니 읊지 마라. 위 사실에 없는 변화수나 평가를 지어내지 마라. 한국어로 답한다.`;

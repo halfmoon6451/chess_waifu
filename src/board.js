@@ -4,6 +4,61 @@ import { h, ask } from './dom.js';
 
 const NAME = { k: '킹', q: '퀸', r: '룩', b: '비숍', n: '나이트', p: '폰' };
 
+const SVG = 'http://www.w3.org/2000/svg';
+
+/** 수의 출발 칸과 도착 칸 중심. 보드 한 변이 8인 좌표이고 왼쪽 위가 (0, 0)이다. */
+export function arrowOf(uci, color = 'w') {
+  const at = (sq) => {
+    const x = sq.charCodeAt(0) - 97;
+    const y = 8 - Number(sq[1]);
+    return color === 'w' ? [x + 0.5, y + 0.5] : [7.5 - x, 7.5 - y];
+  };
+  const [x1, y1] = at(uci.slice(0, 2));
+  const [x2, y2] = at(uci.slice(2, 4));
+  return { x1, y1, x2, y2, length: Math.hypot(x2 - x1, y2 - y1) };
+}
+
+/**
+ * 화살표마다 번호를 놓을 자리. 가운데가 기본이고, 다른 번호와 겹치면 선을 따라 옮긴다.
+ * 옮길 자리가 적은 짧은 화살표부터 정한다.
+ */
+export function labelSpots(arrows) {
+  const spots = new Map();
+  for (const a of arrows.toSorted((p, q) => p.length - q.length)) {
+    const options = [0.5, 0.35, 0.65, 0.22].map((t) => [a.x1 + (a.x2 - a.x1) * t, a.y1 + (a.y2 - a.y1) * t]);
+    const room = ([x, y]) => Math.min(...[...spots.values()].map(([u, v]) => Math.hypot(u - x, v - y)));
+    spots.set(a, options.find((o) => room(o) >= 0.42) ?? options.reduce((p, q) => (room(q) > room(p) ? q : p)));
+  }
+  return arrows.map((a) => spots.get(a));
+}
+
+/** 화살표 층. 번호는 배열 순서이고, 색은 CSS의 .pick-1, .pick-2, .pick-3이 정한다. */
+function arrowLayer(ucis, color) {
+  const make = (tag, attrs, children = []) => {
+    const el = document.createElementNS(SVG, tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+    el.append(...children);
+    return el;
+  };
+  const arrows = ucis
+    .map((uci, i) => ({ ...arrowOf(uci, color), n: i + 1 }))
+    // 같은 줄에서 겹치면 짧은 화살표가 위에 오게 한다.
+    .sort((a, b) => b.length - a.length);
+  const spots = labelSpots(arrows);
+  const paths = arrows.map(({ x1, y1, x2, y2, length, n }) => {
+    const neck = length - 0.36;
+    const angle = (Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI;
+    const d = `M0,-0.09 H${neck} V-0.25 L${length},0 L${neck},0.25 V0.09 H0 Z`;
+    return make('path', { class: `arrow pick-${n}`, d, transform: `translate(${x1} ${y1}) rotate(${angle})` });
+  });
+  // 번호는 모든 화살표보다 위에 그려야 가려지지 않는다.
+  const labels = arrows.map(({ n }, i) => {
+    const [x, y] = spots[i];
+    return make('g', { class: `label pick-${n}` }, [make('circle', { cx: x, cy: y, r: 0.2 }), make('text', { x, y }, [String(n)])]);
+  });
+  return make('svg', { class: 'arrows', viewBox: '0 0 8 8', 'aria-hidden': 'true' }, [...paths, ...labels]);
+}
+
 export class Board {
   /** @param {{onMove?: (uci:string)=>void}} o */
   constructor({ onMove } = {}) {
@@ -12,10 +67,10 @@ export class Board {
     this.picked = null;
   }
 
-  /** movable: 유저가 지금 둘 수 있는지 */
-  show({ fen, color = 'w', last = null, movable = false }) {
+  /** movable: 유저가 지금 둘 수 있는지, arrows: 화살표로 보여줄 수(UCI) */
+  show({ fen, color = 'w', last = null, movable = false, arrows = [] }) {
     if (fen !== this.fen) this.picked = null;
-    Object.assign(this, { fen, color, last, movable });
+    Object.assign(this, { fen, color, last, movable, arrows });
     this.#draw();
   }
 
@@ -42,6 +97,7 @@ export class Board {
         ]),
       );
     }
+    if (this.arrows.length) cells.push(arrowLayer(this.arrows, this.color));
     this.el.replaceChildren(...cells);
   }
 

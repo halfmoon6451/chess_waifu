@@ -8,14 +8,20 @@ const VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
 /**
  * 하루(500)의 실수 분포. 한 수마다 "이번엔 얼마나 놓칠지"를 먼저 뽑고,
  * 그만큼 손해인 후보수 중에서 사람 눈에 그럴듯한 수를 고른다. [손실 상한(%p), 확률]
- * 확률은 scripts/sim.mjs(봇끼리)와 scripts/human-check.mjs(사람 통계)로 맞췄다.
+ * 확률은 자기 대국의 큰 실수(150cp 이상 손실) 비율이 chess.com 500대(22~26%)와 비슷해지도록 맞췄다.
+ * https://chessstats.gg/stats/rating-500
  */
 export const HARU_ERRORS = [
-  [4, 0.28],
-  [10, 0.2],
-  [20, 0.24],
-  [45, 0.28],
+  [1.5, 0.34],
+  [3.7, 0.1],
+  [6.5, 0.16],
+  [12, 0.28],
+  [25, 0.08],
+  [45, 0.04],
 ];
+
+/** 하루가 한 수 메이트를 알아볼 확률. chess.com 500대가 유일한 좋은 수를 찾는 비율(63~66%)에 맞췄다. */
+export const HARU_MATE_IN_1 = 0.65;
 
 /** 승률 손실. 이미 이기거나 진 국면에서도 기물을 막 던지지 않도록 기물 손실도 같이 본다. */
 export function moveLoss(best, line) {
@@ -67,6 +73,8 @@ export function pickHumanlike(chess, lines, errors = HARU_ERRORS, rng = Math.ran
     const ok = pool.filter((m) => !bad(m));
     if (ok.length) pool = ok;
   }
+  // 한 수 메이트는 cp만 보면 크게 이기는 다른 수와 구별되지 않아서 따로 찾게 한다.
+  if (lines[0].mate === 1 && rng() < HARU_MATE_IN_1) return lines[0].pv[0];
   const legal = new Map(chess.moves({ verbose: true }).map((m) => [m.lan, m]));
   let r = rng();
   let bucket = errors.findIndex(([, p]) => (r -= p) <= 0);

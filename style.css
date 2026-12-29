@@ -22,6 +22,7 @@ body { margin: 0; min-height: 100vh; min-height: 100dvh; display: grid; place-co
 h1, h2, p { margin: 0; }
 h1 { font-size: 1.5rem; }
 h2 { font-size: 1.6rem; line-height: 1.3; }
+h3 { font-size: 1.25rem; margin: 0; }
 
 /* 무대와 배경 */
 #stage { position: relative; width: 100rem; height: 56.25rem; overflow: hidden; display: grid; grid-template-rows: 4.5rem minmax(0, 1fr); isolation: isolate; }
@@ -117,7 +118,23 @@ form.row button { flex: none; }
 .moves .bad:not(.on) { color: #ff9d8f; }
 svg { width: 100%; height: 5.5rem; border-radius: 0.4rem; background: #3b4660; display: block; }
 
-.board { display: grid; grid-template-columns: repeat(8, 1fr); width: 49.75rem; height: 49.75rem; border-radius: 0.5rem; overflow: hidden; }
+.reviewing .say { font-size: 1.5rem; }
+.reviewing .say b { font-size: 1.2rem; }
+
+/* 복기 후보. 버튼과 화살표를 같은 색과 번호로 짝짓는다. 좋고 나쁨으로 읽히는 초록과 빨강은 쓰지 않는다. */
+.pick-1 { --pick: #0b62c4; }
+.pick-2 { --pick: #b34700; }
+.pick-3 { --pick: #7a2a9e; }
+.choices { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 0.75rem; }
+.choices button { display: flex; align-items: center; justify-content: center; gap: 0.8rem; min-height: 5rem; font-size: 2rem; font-weight: 700; color: #fff; border: 0.15rem solid transparent; background: var(--pick); }
+.choices button:hover:not(:disabled) { background: var(--pick); border-color: #fff; }
+.num { display: grid; place-items: center; width: 2.4rem; height: 2.4rem; border-radius: 50%; font-size: 1.5rem; color: var(--pick); background: #fff; }
+.arrows { position: absolute; inset: 0; height: 100%; border-radius: 0; background: none; pointer-events: none; }
+.arrow { opacity: 0.88; fill: var(--pick); stroke: #fff; stroke-width: 0.03; stroke-linejoin: round; }
+.label circle { fill: #fff; stroke: var(--pick); stroke-width: 0.04; }
+.label text { fill: var(--pick); font-size: 0.29px; font-weight: 700; text-anchor: middle; dominant-baseline: central; }
+
+.board { position: relative; display: grid; grid-template-columns: repeat(8, 1fr); width: 49.75rem; height: 49.75rem; border-radius: 0.5rem; overflow: hidden; }
 .board button { position: relative; min-height: 0; padding: 0; border: 0; border-radius: 0; touch-action: manipulation; }
 .board .light, .board .light:hover:not(:disabled) { background: var(--sq-light); }
 .board .dark, .board .dark:hover:not(:disabled) { background: var(--sq-dark); }
@@ -137,6 +154,13 @@ svg { width: 100%; height: 5.5rem; border-radius: 0.4rem; background: #3b4660; d
 .bb { background-image: url("vendor/pieces/bb.svg"); }
 .bn { background-image: url("vendor/pieces/bn.svg"); }
 .bp { background-image: url("vendor/pieces/bp.svg"); }
+.captured { display: flex; align-items: center; gap: 0.8rem; min-height: 2.6rem; }
+.captured b { flex: none; width: 4rem; font-size: 1.1rem; }
+.tray { display: flex; min-height: 2.2rem; padding: 0 0.4rem; border-radius: 0.4rem; background: var(--sq-dark); }
+.tray:empty { visibility: hidden; }
+.tray .piece { position: static; flex: none; width: 2.1rem; height: 2.2rem; }
+.lead { font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; }
+.done { color: var(--accent); }
 .target::after { content: ""; position: absolute; inset: 36%; border-radius: 50%; background: rgb(20 80 40 / 65%); }
 .target.taken::after { inset: 4%; background: none; border: 0.35rem solid rgb(20 80 40 / 75%); }
 .coord { position: absolute; left: 0.25rem; top: 0.15rem; z-index: 1; font-size: 0.95rem; line-height: 1; color: #26344b; }
@@ -148,4 +172,9 @@ ul { margin: 0; padding-left: 1.6rem; }
 a { color: var(--accent); }
 dialog { max-width: 46rem; padding: 1.8rem; border: 1px solid var(--line); border-radius: 1rem; background: var(--panel-solid); color: var(--text); }
 dialog > * + * { margin-top: 1rem; }
+/* 첫 화면과 색 고르기 창 */
+.big { font-size: 1.45rem; }
+.narrow.big { width: 62rem; }
+.big h2 { font-size: 2rem; }
+.big button { min-height: 3.6rem; padding: 0.4rem 1.5rem; font-size: 1.5rem; }
 dialog::backdrop { background: rgb(6 10 19 / 60%); }

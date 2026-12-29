@@ -1,7 +1,7 @@
 // 대국 분석과 복기 장면 고르기
 import { Chess } from '../vendor/chess.js/chess.js';
 import { cpToWin } from './engine.js';
-import { drops, RULES } from './rules.js';
+import { blundersOf, drops, RULES } from './rules.js';
 
 const VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9 };
 const DEPTH = 12;
@@ -66,6 +66,13 @@ export const fenAt = (moves, ply) => {
 
 export const moveLabel = (ply) => `${Math.floor(ply / 2) + 1}${ply % 2 ? '...' : '.'}`;
 
+/** 수마다 엔진 최선수를 뒀는지 */
+export const bestPlayed = (moves, evals) => moves.map((m, i) => evals[i].lines[0]?.pv[0] === m);
+
+/** 이 대국에서 나온 유저의 블런더 */
+export const gameBlunders = (g) =>
+  blundersOf(g.evals.map((e) => (g.color === 'w' ? e.win : 100 - e.win)), g.color, bestPlayed(g.moves, g.evals));
+
 /** 유저 실수의 종류. 엔진의 응수만 보고 판단한다. */
 export function mistakeKind(game, ply) {
   const mine = (w) => (game.color === 'w' ? w : 100 - w);
@@ -107,8 +114,9 @@ export function pickScenes(game, wanted) {
   }
   if (swing >= 5) add(turn % 2 === first ? turn : turn + 1, 'turning');
 
+  const best = bestPlayed(game.moves, game.evals);
   drops(wins, game.color)
-    .filter((d) => d.drop >= RULES.blunder)
+    .filter((d) => d.drop >= RULES.blunder && !best[d.ply])
     .sort((a, b) => b.drop - a.drop)
     .forEach((d) => add(d.ply, 'blunder'));
 
@@ -132,7 +140,8 @@ export function sceneFacts(game, ply) {
   const mine = (w) => Math.round(game.color === 'w' ? w : 100 - w);
   const { lines } = game.evals[ply];
   const next = game.evals[ply + 1];
-  const drop = Math.max(0, mine(game.evals[ply].win) - mine(next.win));
+  // 최선수를 뒀으면 다시 분석한 승률이 낮아졌어도 실수가 아니다.
+  const drop = lines[0].pv[0] === game.moves[ply] ? 0 : Math.max(0, mine(game.evals[ply].win) - mine(next.win));
   return {
     fen,
     label: moveLabel(ply),
@@ -140,6 +149,7 @@ export function sceneFacts(game, ply) {
     best: toSan(fen, lines[0].pv.slice(0, 1))[0],
     bestLine: toSan(fen, lines[0].pv),
     second: lines[1] ? toSan(fen, lines[1].pv.slice(0, 1))[0] : null,
+    secondWin: lines[1] ? mine(lines[1].win) : null,
     refutation: next.lines[0] ? toSan(fenAt(game.moves, ply + 1), next.lines[0].pv) : [],
     before: mine(game.evals[ply].win),
     after: mine(next.win),
@@ -148,10 +158,16 @@ export function sceneFacts(game, ply) {
   };
 }
 
+/** 이 수가 최선수이거나 최선수와 거의 같은가. win은 이 수를 둔 뒤의 유저 승률이다. */
+export const isGood = (f, san, win) => san === f.best || f.before - win < RULES.goodEnough;
+
+/** 장면에서 이미 계산해 둔 수의 승률. 모르는 수면 undefined. 실전에서 둔 수는 항상 둔 뒤의 분석값을 쓴다. */
+export const knownWin = (f, san) => ({ [f.second]: f.secondWin, [f.best]: f.before, [f.played]: f.after })[san];
+
 export function explain(f) {
   const best = `엔진 최선수는 ${f.best} (승률 ${f.before}%). 이어지는 수순: ${f.bestLine.join(' ')}`;
   if (f.played === f.best) return `실전에서 둔 ${f.played}, 바로 그 수가 엔진 최선수야. 승률 ${f.after}%.`;
-  if (f.drop < 5) return `${best}\n실전의 ${f.played}도 승률 ${f.after}%로 거의 차이가 없어.`;
+  if (f.drop < RULES.goodEnough) return `${best}\n실전의 ${f.played}도 승률 ${f.after}%로 거의 차이가 없어.`;
   const answer = f.refutation.length ? ` 상대의 최선 응수는 ${f.refutation.slice(0, 3).join(' ')}.` : '';
   return `${best}\n실전의 ${f.played} 뒤에는 승률이 ${f.after}%로 ${f.drop}%p 떨어졌어.${f.kind ? ` (${f.kind})` : ''}${answer}`;
 }
@@ -159,6 +175,6 @@ export function explain(f) {
 /** 복기를 마칠 때 남기는 한 줄 */
 export function lessonOf(game, scenes) {
   const worst = scenes.map((s) => sceneFacts(game, s.ply)).sort((a, b) => b.drop - a.drop)[0];
-  if (!worst || worst.drop < 5) return `${game.opening}에서 큰 실수 없이 뒀다.`;
+  if (!worst || worst.drop < RULES.goodEnough) return `${game.opening}에서 큰 실수 없이 뒀다.`;
   return `${worst.label} ${worst.played} 대신 ${worst.best}${worst.kind ? ` (${worst.kind})` : ''}.`;
 }

@@ -10,17 +10,39 @@ export function h(tag, attrs = {}, children = []) {
   return el;
 }
 
-/** 버튼 목록을 띄우고 고른 값을 돌려준다. 닫으면 null. */
-export function ask(title, options, body = []) {
+let turn = Promise.resolve(); // 창은 하나뿐이라 앞의 창이 닫힌 다음에 연다
+let round = 0;
+
+/**
+ * 버튼 목록을 띄우고 고른 값을 돌려준다. 닫으면 null.
+ * @param {{until?: Promise, big?: boolean}} o until: 이 약속이 끝나면 창을 저절로 닫는다, big: 글자와 버튼을 크게
+ */
+export function ask(title, options, body = [], { until, big } = {}) {
+  const mine = round;
+  const answer = turn.then(() => (mine === round ? show(title, options, body, until, big) : null));
+  turn = answer;
+  return answer;
+}
+
+/** 열린 창을 닫고, 기다리던 창은 열지 않는다. */
+export function closeDialogs() {
+  round++;
+  document.getElementById('dialog').close();
+}
+
+function show(title, options, body, until, big = false) {
   const d = document.getElementById('dialog');
+  d.classList.toggle('big', big);
   return new Promise((resolve) => {
     let value = null;
+    let open = true;
     d.replaceChildren(
       h('h2', {}, title),
       ...body,
       h('div', { class: 'row' }, options.map(([label, v]) => h('button', { onclick: () => { value = v; d.close(); } }, label))),
     );
-    d.addEventListener('close', () => resolve(value), { once: true });
+    d.addEventListener('close', () => { open = false; resolve(value); }, { once: true });
     d.showModal();
+    until?.then(() => { if (open) d.close(); });
   });
 }

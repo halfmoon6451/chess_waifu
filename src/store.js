@@ -3,6 +3,29 @@ import { RULES, stageOf } from './rules.js';
 import { addToTotals, emptyTotals, keepRecent } from './totals.js';
 
 const KEY = 'chess-waifu/v1';
+const OWNER = 'chess-waifu/tab'; // 지금 플레이하는 탭. 가장 나중에 연 탭이 이어받는다
+const TAB = `${Date.now()}-${Math.random()}`;
+
+/** 이 탭이 기록을 맡는다. 저장할 수 없는 브라우저면 false */
+function claim() {
+  try {
+    localStorage.setItem(OWNER, TAB);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** 다른 탭이 이어받았는가. 그 뒤로 이 탭은 저장하지 않는다. */
+export function isTaken() {
+  try {
+    return claimed && ![TAB, null].includes(localStorage.getItem(OWNER));
+  } catch {
+    return false;
+  }
+}
+
+let claimed = claim(); // 기록을 읽기 전에 맡아야 앞 탭이 그 사이에 덮어쓰지 않는다
 
 const fresh = () => ({
   rating: null, // 첫 화면에서 고른다
@@ -16,6 +39,12 @@ const fresh = () => ({
 
 export let state = load();
 
+/** 다른 탭이 가져간 기록을 이 탭이 다시 맡고, 최신 기록을 읽는다. */
+export function takeOver() {
+  claimed = claim();
+  state = load();
+}
+
 function load() {
   try {
     const saved = { ...fresh(), ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
@@ -28,8 +57,9 @@ function load() {
   }
 }
 
-/** 저장에 실패하면 false */
+/** 저장에 실패하면 false. 다른 탭이 이어받았으면 덮어쓰지 않고 넘어간다. */
 export function save() {
+  if (isTaken()) return true;
   try {
     localStorage.setItem(KEY, JSON.stringify(state));
     return true;

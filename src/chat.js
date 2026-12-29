@@ -1,12 +1,11 @@
 // 캐릭터 대화. 프롬프트에는 요약만 넣고, 특정 대국 이야기가 나오면 그 기보만 불러온다.
 import { byId } from './characters.js';
-import { blundersOf, RESULT_NAMES, RULES } from './rules.js';
+import { gameBlunders } from './analysis.js';
+import { RESULT_NAMES, RULES } from './rules.js';
 import { mistakeStats, openingStats, played, recordWith } from './totals.js';
 
 const RESULT = { win: '유저 승', loss: '유저 패', draw: '무승부' };
 const HISTORY = 20; // 프롬프트에 넣는 최근 메시지 수
-
-const userWins = (g) => g.evals.map((e) => (g.color === 'w' ? e.win : 100 - e.win));
 
 export const summary = (g) =>
   `#${g.id} vs ${byId(g.charId).name}, ${g.opening}, 유저 ${g.color === 'w' ? '백' : '흑'}, ${RESULT[g.result]}(${RESULT_NAMES[g.type]}), ${Math.ceil(g.moves.length / 2)}수, 블런더 ${g.blunders}회`;
@@ -55,7 +54,7 @@ ${character.persona}${soft}
 ${mine.slice(-5).map((g) => `- ${summary(g)}`).join('\n') || '- 없음'}
 복기에서 배운 것:
 ${lessons.map((l) => `- ${l}`).join('\n') || '- 없음'}
-${game ? `\n[지금 이야기하는 대국]\n${summary(game)}\n${game.pgn}\n유저 블런더: ${blundersOf(userWins(game), game.color).map((b) => `${Math.floor(b.ply / 2) + 1}수 ${game.sans[b.ply]} (-${Math.round(b.drop)}%p)`).join(', ') || '없음'}\n` : ''}
+${game ? `\n[지금 이야기하는 대국]\n${summary(game)}\n${game.pgn}\n유저 블런더: ${gameBlunders(game).map((b) => `${Math.floor(b.ply / 2) + 1}수 ${game.sans[b.ply]} (-${Math.round(b.drop)}%p)`).join(', ') || '없음'}\n` : ''}
 [규칙]
 - 한국어로, 채팅처럼 1~4문장으로 답한다. 인물의 말투를 끝까지 유지한다.
 - 유저의 전적이나 대국 내용은 위에 적힌 것만 말한다. 없는 기록은 모른다고 한다.
@@ -101,41 +100,40 @@ ${chosen ? `유저가 고른 수: ${chosen.san} (승률 ${chosen.win}%). ${chose
 승률 숫자와 긴 수순은 화면의 엔진 분석에 따로 나오니 읊지 마라. 위 사실에 없는 변화수나 평가를 지어내지 마라. 한국어로 답한다.`;
 }
 
-let provider; // 한 번 정해지면 계속 쓴다
+let provider; // 연결 확인의 약속. 확인하는 동안에 온 요청도 같은 결과를 기다린다
 
-/** AI 연결을 찾는다: claude.ai 아티팩트 → 로컬 서버 → 없음(null) */
-export async function connect() {
-  if (provider !== undefined) return provider;
-  provider = null;
+/** AI 연결을 찾는다: claude.ai 아티팩트 → 로컬 서버 → 없음(null). 확인하다가 오류가 나면 다음에 다시 확인한다. */
+export function connect() {
+  provider ??= findProvider().catch(() => {
+    provider = undefined;
+    return null;
+  });
+  return provider;
+}
+
+async function findProvider() {
   if (globalThis.claude?.use) {
     const sample = await globalThis.claude.use('sample');
-    if (sample) {
-      provider = async (system, messages) => {
-        const [first, ...rest] = messages;
-        const input = [{ role: 'user', content: `${system}\n\n[유저의 첫 메시지]\n${first.content}` }, ...rest];
-        return (await sample(input, { cache: false })).text;
-      };
-    }
-    return provider;
+    if (!sample) return null;
+    return async (system, messages) => {
+      const [first, ...rest] = messages;
+      const input = [{ role: 'user', content: `${system}\n\n[유저의 첫 메시지]\n${first.content}` }, ...rest];
+      return (await sample(input, { cache: false })).text;
+    };
   }
-  try {
-    const res = await fetch('api/chat');
-    if (res.ok && (await res.json()).ready) {
-      provider = async (system, messages) => {
-        const r = await fetch('api/chat', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ system, messages }),
-        });
-        const body = await r.json();
-        if (!r.ok) throw new Error(body.error);
-        return body.text;
-      };
-    }
-  } catch {
-    // 정적 호스팅이면 api가 없다. 고정 대사로 동작한다.
-  }
-  return provider;
+  const res = await fetch('api/chat');
+  // 정적 호스팅이면 api가 없다. 고정 대사로 동작한다.
+  if (!res.ok || !(await res.json()).ready) return null;
+  return async (system, messages) => {
+    const r = await fetch('api/chat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ system, messages }),
+    });
+    const body = await r.json();
+    if (!r.ok) throw new Error(body.error);
+    return body.text;
+  };
 }
 
 /** AI에 보낼 최근 대화. 유저 메시지로 시작해야 하고, AI 없이 나온 정해진 대사는 뺀다. */

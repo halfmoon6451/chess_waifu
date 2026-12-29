@@ -1,6 +1,7 @@
 // 캐릭터 설정과 고정 대사. 세 캐릭터 모두 20대 성인이다.
 // rating은 화면 표시와 호감도·레이팅 계산에 쓰는 값이고, uciElo는 엔진 설정값이다. 둘을 섞어 계산하지 않는다.
 // 대사 키: 승패는 유저 기준(closeWin = 유저의 접전 승리·역전승). reviewAlso는 최선수와 거의 같은 수를 골랐을 때다.
+// move로 시작하는 대사는 말로 적은 수가 여럿이거나, 둘 수 없거나, 못 알아들었을 때다.
 // softLines와 softPersona는 3단계(가까움)부터, loverHello는 5단계(연인)의 첫인사로 쓴다.
 
 export const CHARACTERS = [
@@ -28,6 +29,9 @@ export const CHARACTERS = [
       reviewGood: '오, 그 수구나! 나도 이제 좀 보인다.',
       reviewAlso: '오, 그 수도 좋대! 엔진이 고른 거랑 거의 차이가 없어.',
       reviewBad: '나도 그거 둘 뻔했어! 엔진은 다른 걸 보고 있네.',
+      moveWhich: '{piece} 말이지? 근데 어느 쪽이야? {moves} 다 된대!',
+      moveIllegal: '어, 그 수는 여기서 못 둔대!',
+      moveUnclear: '으음, 어떤 수를 말하는 거야? 칸 이름으로 말해 줄래?',
       reviewEnd: '오늘 하나 배웠다! 같이 보니까 덜 어렵네.',
     },
     softLines: {
@@ -71,6 +75,9 @@ export const CHARACTERS = [
       reviewGood: '맞아요, 바로 그 수예요. 잘 봤어요.',
       reviewAlso: '그 수도 좋아요. 엔진이 고른 수와 거의 차이가 없어요.',
       reviewBad: '그렇게 볼 수도 있어요. 괜찮아요. 엔진은 이쪽을 조금 더 좋게 보네요.',
+      moveWhich: '{piece} 말이군요. 어느 쪽일까요? {moves} 모두 둘 수 있어요.',
+      moveIllegal: '그 수는 이 장면에서는 둘 수 없어요.',
+      moveUnclear: '어떤 수인지 잘 모르겠어요. 칸 이름으로 말해 줄래요?',
       reviewEnd: '오늘도 하나 얻어 가네요. 정말 수고했어요.',
     },
     softLines: {
@@ -114,6 +121,9 @@ export const CHARACTERS = [
       reviewGood: '정확해.',
       reviewAlso: '그 수도 좋다. 최선수와 거의 같아.',
       reviewBad: '아니야. 다시 봐.',
+      moveWhich: '{piece}, 어느 쪽이지? {moves} 모두 가능해.',
+      moveIllegal: '그 수는 여기서 둘 수 없어.',
+      moveUnclear: '어떤 수인지 모르겠군. 칸 이름으로 말해.',
       reviewEnd: '좋아. 이걸 기억하면 오늘 판은 헛되지 않았다.',
     },
     softLines: {

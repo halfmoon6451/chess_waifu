@@ -1,14 +1,15 @@
 import { Chess } from '../vendor/chess.js/chess.js';
-import { h, ask } from './dom.js';
+import { h, ask, closeDialogs } from './dom.js';
 import { Board } from './board.js';
 import { workerEngine } from './engine.js';
 import { chooseMove } from './bot.js';
 import { CHARACTERS, EVENTS, byId, line } from './characters.js';
 import { openingName } from './openings.js';
-import { affectionDelta, blundersOf, classify, nextRating, RESULT_NAMES, reviewBonus, RULES } from './rules.js';
-import { Analyst, analysePosition, explain, fenAt, isGood, knownWin, lessonOf, moveLabel, pickScenes, sceneFacts, toSan } from './analysis.js';
+import { affectionDelta, classify, nextRating, RESULT_NAMES, reviewBonus, RULES } from './rules.js';
+import { Analyst, analysePosition, bestPlayed, explain, fenAt, gameBlunders, isGood, knownWin, lessonOf, moveLabel, pickScenes, sceneFacts, toSan } from './analysis.js';
 import { brief, connect, recent, reviewPrompt, summary, systemPrompt } from './chat.js';
-import { addAffection, addGame, charState, newEvents, reset, save, stage, state } from './store.js';
+import { PIECES, findMove } from './spoken.js';
+import { addAffection, addGame, charState, isTaken, newEvents, reset, save, stage, state, takeOver } from './store.js';
 import { mistakeStats, openingStats, recordWith } from './totals.js';
 
 const main = document.getElementById('main');
@@ -18,12 +19,41 @@ let chatWith = 'haru';
 let bot; // 대국용 엔진
 let judge; // 분석용 엔진. 봇이 생각하는 동안에도 따로 돈다.
 
+const ENGINE_WAIT = 15000; // 이만큼 기다려도 엔진이 준비되지 않으면 알린다
+
 function engines() {
-  if (!bot) {
-    bot = workerEngine();
-    judge = workerEngine();
-    for (const e of [bot, judge]) e.failed.catch((err) => alertBox('엔진 오류', err.message));
+  if (bot) return;
+  bot = workerEngine();
+  judge = workerEngine();
+  watchEngines([bot, judge]);
+}
+
+/** 엔진이 준비될 때까지 지켜본다. 파일을 못 받아도 오류가 안 올 때가 있어서 시간으로도 확인한다. */
+async function watchEngines(pair) {
+  const ready = Promise.all(pair.map((e) => e.ready)).then(() => true);
+  const failed = Promise.race(pair.map((e) => e.failed)).catch(() => false);
+  let broken = false;
+  while (true) {
+    const wait = new Promise((r) => setTimeout(r, ENGINE_WAIT, false));
+    if (await Promise.race(broken ? [ready, wait] : [ready, failed, wait])) return;
+    broken = true;
+    const retry = await ask('체스 엔진을 불러오지 못했어', [['다시 시도', true], ['더 기다리기', null]],
+      [h('p', {}, '인터넷 연결을 확인해 줘. 두던 대국은 그대로 남아 있어.')], { until: ready });
+    if (retry) return restartEngines();
   }
+}
+
+/** 엔진을 새로 만들고, 멈춰 있던 대국과 복기 장면을 이어간다. */
+function restartEngines() {
+  for (const e of [bot, judge]) e.close();
+  bot = judge = undefined;
+  engines();
+  if (game && state.current) resume();
+  if (rv && !rv.done) {
+    rv.i--;
+    nextScene();
+  }
+  render();
 }
 
 const alertBox = (title, text) => ask(title, [['확인', true]], [h('p', {}, text)]);
@@ -58,6 +88,10 @@ const pct = (w) => `${Math.round(w)}%`;
 const RESULT = { win: '승', loss: '패', draw: '무' };
 
 function persist() {
+  if (isTaken()) {
+    checkTaken();
+    return;
+  }
   if (!save()) {
     document.getElementById('nosave')?.remove();
     document.querySelector('header').append(h('span', { class: 'note', id: 'nosave' }, '이 브라우저에 저장할 수 없어서 새로고침하면 기록이 사라져.'));
@@ -70,17 +104,43 @@ function go(next) {
 }
 
 function render() {
-  document.getElementById('stage').dataset.view = state.rating === null ? 'welcome' : view;
-  document.getElementById('rating').textContent = state.rating === null ? '' : `내 레이팅 ${state.rating}`;
-  const tabs = state.rating === null ? [] : TABS.filter(([id]) => id !== 'play' || state.current || game);
+  const front = isTaken() ? takenOver : state.rating === null ? welcome : null; // 탭 메뉴 없이 보여주는 화면
+  document.getElementById('stage').dataset.view = front ? 'welcome' : view;
+  document.getElementById('rating').textContent = front ? '' : `내 레이팅 ${state.rating}`;
+  const tabs = front ? [] : TABS.filter(([id]) => id !== 'play' || state.current || game);
   document.getElementById('nav').replaceChildren(
     ...tabs.map(([id, label]) => h('button', { 'aria-current': view === id ? 'page' : null, onclick: () => go(id) }, label)),
   );
-  const page = state.rating === null ? welcome() : { home, play, chat, records, settings, review }[view]();
+  const page = front ? front() : { home, play, chat, records, settings, review }[view]();
   main.replaceChildren(...[page].flat());
 }
 
 // ---------- 첫 화면 ----------
+
+/** 다른 탭이 기록을 이어받았을 때 */
+function takenOver() {
+  return h('section', { class: 'panel narrow' }, [
+    h('h2', {}, '다른 탭에서 플레이 중이야'),
+    h('p', {}, '기록이 섞이지 않게 이 탭은 멈췄어.'),
+    h('button', { onclick: () => { takeOver(); start(); } }, '여기서 이어하기'),
+  ]);
+}
+
+/** 다른 탭이 이어받았으면 이 탭의 대국과 창을 멈춘다. */
+function checkTaken() {
+  if (!isTaken()) return;
+  forget();
+  closeDialogs();
+  render();
+}
+
+/** 화면이 들고 있던 것을 비운다. 기록이 통째로 바뀔 때 쓴다. */
+function forget() {
+  game = null;
+  rv = null;
+  waiting.clear();
+  drafts.clear();
+}
 
 function welcome() {
   const levels = [['처음이야', 500], ['규칙은 알아', 900], ['꽤 둬 봤어', 1300], ['잘 둬', 1700]];
@@ -133,6 +193,7 @@ async function pickColor(charId) {
 const ending = () => Boolean(state.current && (state.current.resigned || game?.over));
 
 async function startGame(charId, color) {
+  const mine = state;
   if (ending()) {
     go('play');
     await endGame();
@@ -143,6 +204,7 @@ async function startGame(charId, color) {
     if (ok === 'keep') return;
     await resign();
   }
+  if (mine !== state || isTaken()) return; // 기다리는 동안 기록을 지웠거나 다른 탭이 이어받았다
   state.current = { charId, color, moves: [] };
   game = null;
   persist();
@@ -257,7 +319,7 @@ async function finishGame(g) {
   const result = resigned || (g.chess.isCheckmate() && g.chess.turn() === g.color) ? 'loss' : g.chess.isCheckmate() ? 'win' : 'draw';
   const gap = c.rating - state.rating;
   const wins = evals.map((e) => (g.color === 'w' ? e.win : 100 - e.win));
-  const { type, blunders } = classify({ wins, color: g.color, result, gap, resigned });
+  const { type, blunders } = classify({ wins, color: g.color, result, gap, resigned, best: bestPlayed(g.moves, evals) });
   state.current = null;
   if (type === 'void') {
     g.result = { record: null, c };
@@ -365,37 +427,42 @@ async function answer(text) {
   const f = r.facts;
   const scene = r.scenes[r.i];
   const s = stage(c.id);
-  r.answered = true;
-  // 답에 적힌 수를 찾는다. 체스 기호로 보이지만 둘 수 없는 수면 legal이 false가 된다.
-  const token = text.match(/\b(?:O-O(?:-O)?|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?)[+#]?/)?.[0];
-  let move = null;
-  if (token) {
-    try {
-      move = new Chess(f.fen).move(token);
-    } catch {
-      // 둘 수 없는 수
-    }
+  const { move, many, illegal } = findMove(f.fen, text);
+  if (many) {
+    const which = line(c, 'moveWhich', s).replace('{piece}', PIECES[many[0].piece]).replace('{moves}', many.map((m) => m.san).join(', '));
+    r.log.push(say('나', text, 'me'), say(c.name, which));
+    render();
+    return;
   }
+  r.answered = true;
   const reply = say(c.name, move ? '생각 중' : '...');
   const engine = engineNote(explain(f));
   const more = h('button', { class: 'more', disabled: true }, '자세히');
   r.log.push(say('나', text, 'me'), reply, more, engine);
   render();
   const chosen = move && (await judgeMove(r, scene.ply, move.san, move.lan));
-  const verdict = move ? line(c, chosen.key, s) : token ? '그 수는 이 장면에서 둘 수 없어.' : '';
+  const verdict = move ? line(c, chosen.key, s) : illegal ? line(c, 'moveIllegal', s) : '';
   if (verdict) reply.lastChild.textContent = verdict;
   if (move && move.san !== f.best && move.san !== f.played) {
     engine.lastChild.textContent += `\n네가 고른 ${move.san}: 승률 ${chosen.win}%${chosen.good ? '로 최선수와 거의 같아.' : '.'}`;
   }
   const ai = await connect();
   if (!ai) {
+    if (!verdict && !r.trial && r.scenes[r.i] === scene && !/모르|몰라|글쎄/.test(text)) {
+      // 못 알아들었으니 답을 보여주지 않고 다시 묻는다.
+      reply.lastChild.textContent = line(c, 'moveUnclear', s);
+      r.log = r.log.filter((el) => el !== more && el !== engine);
+      r.answered = false;
+      if (rv === r) render();
+      return;
+    }
     if (!verdict) reply.remove();
     // AI가 없으면 이어서 해 줄 말이 없으니 엔진 분석을 펼쳐 준다.
     more.addEventListener('click', () => { engine.open = true; more.remove(); reveal(engine); });
     more.disabled = false;
     return;
   }
-  const legal = token ? Boolean(move) : undefined;
+  const legal = illegal ? false : move ? true : undefined;
   const talk = (detail, messages) => ai(reviewPrompt({ character: c, stage: s, facts: f, legal, chosen, detail }), messages);
   const asked = [{ role: 'user', content: text }];
   reply.lastChild.textContent = '생각 중';
@@ -475,7 +542,7 @@ function review() {
     movable: Boolean(rv.answered && atScene && !rv.trial),
     arrows: hide ? rv.choices.map((m) => m.uci) : [],
   });
-  const bad = blundersOf(g.evals.map((e) => (g.color === 'w' ? e.win : 100 - e.win)), g.color).map((b) => b.ply);
+  const bad = gameBlunders(g).map((b) => b.ply);
 
   const side = [opponent(c, `같이 복기하는 중, ${g.opening}`)];
   if (rv.done) {
@@ -547,19 +614,29 @@ function evalGraph(g, ply) {
 // ---------- 대화 ----------
 
 const waiting = new Set(); // 답을 기다리는 캐릭터
+const drafts = new Map(); // 캐릭터마다 쓰다 만 메시지
+let shownChat = null; // 열려 있는 대화창 { id, update, input }
 
 const OFFLINE = '(AI가 연결되지 않아서 정해진 대사만 나와)';
 
 function chat() {
   const c = byId(chatWith);
-  const s = stage(c.id);
-  const history = (state.chats[c.id] ??= []);
-  const log = h('div', { class: 'log', 'aria-live': 'polite' }, [
-    say(c.name, line(c, 'hello', s)),
-    ...history.map((m) => say(m.role === 'user' ? '나' : c.name, m.content, m.role === 'user' ? 'me' : '')),
-    waiting.has(c.id) ? say(c.name, '입력 중') : null,
-  ]);
-  const input = h('input', { id: 'message', placeholder: `${c.name}에게 말하기`, 'aria-label': '메시지', autocomplete: 'off', maxlength: 1000 });
+  state.chats[c.id] ??= [];
+  const log = h('div', { class: 'log', 'aria-live': 'polite' });
+  const bar = h('div');
+  // 답장이 와도 입력칸은 그대로 두고 대화와 호감도만 바꾼다. 쓰던 글과 조합 중인 한글이 남는다.
+  const update = () => {
+    log.replaceChildren(...[
+      say(c.name, line(c, 'hello', stage(c.id))),
+      ...state.chats[c.id].map((m) => say(m.role === 'user' ? '나' : c.name, m.content, m.role === 'user' ? 'me' : '')),
+      waiting.has(c.id) ? say(c.name, '입력 중') : null,
+    ].filter(Boolean));
+    bar.replaceChildren(affectionBar(c));
+    log.scrollTop = log.scrollHeight;
+  };
+  update();
+  const input = h('input', { id: 'message', value: drafts.get(c.id), oninput: () => drafts.set(c.id, input.value), placeholder: `${c.name}에게 말하기`, 'aria-label': '메시지', autocomplete: 'off', maxlength: 1000 });
+  shownChat = { id: c.id, update, input };
   const status = h('p', { class: 'note' }, 'AI 연결 확인 중');
   connect().then((ai) => { status.textContent = ai ? 'AI 연결됨. "#3 대국"이나 "아까 그 판"처럼 말하면 그 기보를 찾아봐.' : `AI가 연결되지 않아서 정해진 대사만 나와.`; });
   queueMicrotask(() => { log.scrollTop = log.scrollHeight; input.focus({ preventScroll: true }); });
@@ -570,22 +647,28 @@ function chat() {
     h('section', { class: 'panel window', 'aria-label': `${c.name}와의 대화` }, [
       h('div', { class: 'window-head' }, [
         h('button', { onclick: () => go('home'), 'aria-label': '캐릭터 선택으로' }, '←'),
-        h('div', { class: 'grow' }, [h('h2', {}, [c.name, h('span', { class: 'elo' }, String(c.rating))]), affectionBar(c)]),
+        h('div', { class: 'grow' }, [h('h2', {}, [c.name, h('span', { class: 'elo' }, String(c.rating))]), bar]),
         seen.length ? h('button', { onclick: async () => { const k = await ask('지난 이벤트', [...seen.map((x) => [eventTitle(x), x]), ['닫기', null]]); if (k) showEvent(c, k); } }, '지난 이벤트') : null,
         h('button', { class: 'primary', onclick: () => (playing ? go('play') : pickColor(c.id)) }, playing ? '이어서 두기' : '대국하기'),
       ]),
       log,
-      h('form', { class: 'row', onsubmit: (e) => { e.preventDefault(); const t = input.value.trim(); if (t && !waiting.has(c.id)) { input.value = ''; send(c, t); } } }, [input, h('button', {}, '보내기')]),
+      h('form', { class: 'row', onsubmit: (e) => { e.preventDefault(); const t = input.value.trim(); if (t && !waiting.has(c.id)) { input.value = ''; drafts.delete(c.id); input.focus(); send(c, t); } } }, [input, h('button', {}, '보내기')]),
       status,
     ]),
   ]);
 }
 
+/** 이 캐릭터의 대화창이 열려 있으면 새 내용을 보여준다. */
+function updateChat(id) {
+  if (view === 'chat' && shownChat?.id === id) shownChat.update();
+}
+
 async function send(c, text) {
+  const mine = state;
   const history = state.chats[c.id];
   history.push({ role: 'user', content: text });
   waiting.add(c.id);
-  render();
+  updateChat(c.id);
   let reply;
   let ok = false;
   let offline = false;
@@ -604,24 +687,25 @@ async function send(c, text) {
       ok = true;
     }
   } catch (e) {
+    if (mine !== state || isTaken()) return;
     history.pop(); // 실패한 메시지는 기록에 남기지 않고 다시 보낼 수 있게 한다
     reply = null;
     waiting.delete(c.id);
-    if (view === 'chat') {
-      render();
-      const input = document.getElementById('message');
-      if (chatWith === c.id && input) input.value = text;
-    }
+    drafts.set(c.id, [text, drafts.get(c.id)].filter(Boolean).join(' '));
+    if (shownChat?.id === c.id) shownChat.input.value = drafts.get(c.id);
+    updateChat(c.id);
     await alertBox('답장을 받지 못했어', e.message ?? String(e));
   }
   if (!ok) return;
+  // 기다리는 동안 기록을 지웠거나 다른 탭이 이어받았으면 이 답장은 버린다.
+  if (mine !== state || isTaken()) return;
   if (offline) history.at(-1).offline = true;
   history.push({ role: 'assistant', content: reply, ...(offline && { offline }) });
   state.chats[c.id] = history.slice(-200);
   waiting.delete(c.id);
   addAffection(c.id, RULES.chatGain, 'chat');
   persist();
-  if (view === 'chat') render();
+  updateChat(c.id);
   openEvents(c);
 }
 
@@ -665,8 +749,7 @@ function settings() {
       onclick: async () => {
         if (!(await ask('기록을 모두 지울까? 되돌릴 수 없어.', [['모두 지우기', true], ['취소', null]]))) return;
         reset();
-        game = null;
-        rv = null;
+        forget();
         render();
       },
     }, '처음부터 다시 하기')),
@@ -678,11 +761,19 @@ function settings() {
   ]);
 }
 
-if (!save()) persist();
-// 끝난 대국을 분석하다가 창을 닫았으면 이어서 마무리한다.
-if (state.current) {
-  const chess = new Chess();
-  for (const m of state.current.moves) chess.move(m);
-  if (state.current.resigned || chess.isGameOver()) view = 'play';
+/** 저장된 기록으로 시작한다. 처음 열 때와 다른 탭에서 이어받을 때 부른다. */
+function start() {
+  view = 'home';
+  persist();
+  // 끝난 대국을 분석하다가 창을 닫았으면 이어서 마무리한다.
+  if (state.current) {
+    const chess = new Chess();
+    for (const m of state.current.moves) chess.move(m);
+    if (state.current.resigned || chess.isGameOver()) view = 'play';
+  }
+  render();
 }
-render();
+
+window.addEventListener('storage', checkTaken);
+window.addEventListener('pageshow', (e) => { if (e.persisted) checkTaken(); });
+start();

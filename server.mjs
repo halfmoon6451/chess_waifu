@@ -34,12 +34,15 @@ function json(res, status, body) {
 }
 
 async function readBody(req) {
-  let raw = '';
+  // 조각의 경계에서 한글이 잘릴 수 있어서 다 모은 다음 글자로 바꾼다.
+  const chunks = [];
+  let size = 0;
   for await (const chunk of req) {
-    raw += chunk;
-    if (raw.length > 200_000) throw new Error('요청이 너무 커');
+    chunks.push(chunk);
+    size += chunk.length;
+    if (size > 600_000) throw new Error('요청이 너무 커');
   }
-  return JSON.parse(raw);
+  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
 async function chat(req, res) {
@@ -73,8 +76,13 @@ async function chat(req, res) {
   }
 }
 
-createServer(async (req, res) => {
-  const { pathname } = new URL(req.url, 'http://localhost');
+async function handle(req, res) {
+  let pathname;
+  try {
+    ({ pathname } = new URL(req.url, 'http://localhost'));
+  } catch {
+    return json(res, 400, { error: '주소를 읽을 수 없어.' });
+  }
   if (pathname === '/api/chat') {
     if (req.method === 'POST') return chat(req, res);
     return json(res, 200, { ready: Boolean(client) });
@@ -88,6 +96,15 @@ createServer(async (req, res) => {
   } catch {
     json(res, 404, { error: 'not found' });
   }
+}
+
+// 요청 하나에서 난 오류로 서버가 꺼지지 않게 한다.
+createServer((req, res) => {
+  handle(req, res).catch((e) => {
+    console.error(e);
+    if (!res.headersSent) json(res, 500, { error: '서버 오류가 났어.' });
+    else res.end();
+  });
 }).listen(PORT, '127.0.0.1', () => {
   console.log(`http://localhost:${PORT} (AI 대화: ${client ? MODEL : '꺼짐, ANTHROPIC_API_KEY를 설정하면 켜져'})`);
 });

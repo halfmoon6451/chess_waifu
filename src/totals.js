@@ -1,6 +1,6 @@
 // 누적 전적. 대국 원본은 캐릭터마다 최근 몇 판만 남기므로, 전체 기록은 여기 숫자로 쌓는다.
-import { mistakeKind } from './analysis.js';
-import { blundersOf, RULES } from './rules.js';
+import { gameBlunders, mistakeKind } from './analysis.js';
+import { RULES } from './rules.js';
 
 export const emptyTotals = () => ({
   games: 0, // 전체 판 수. 다음 대국 번호도 여기서 나온다
@@ -20,8 +20,7 @@ export function addToTotals(totals, game) {
   totals.games++;
   (totals.chars[game.charId] ??= none())[game.result]++;
   (totals.openings[game.opening] ??= none())[game.result]++;
-  const wins = game.evals.map((e) => (game.color === 'w' ? e.win : 100 - e.win));
-  for (const b of blundersOf(wins, game.color)) {
+  for (const b of gameBlunders(game)) {
     const kind = mistakeKind(game, b.ply);
     totals.mistakes[kind] = (totals.mistakes[kind] ?? 0) + 1;
   }

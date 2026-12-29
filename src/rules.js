@@ -51,8 +51,9 @@ export function drops(wins, color) {
   return out;
 }
 
-export const blundersOf = (wins, color) =>
-  drops(wins, color).filter((d) => d.drop >= RULES.blunder && d.before > RULES.alreadyLost);
+/** best[ply]가 참이면 엔진 최선수를 둔 것이라, 다시 분석한 승률이 떨어졌어도 블런더가 아니다. */
+export const blundersOf = (wins, color, best = []) =>
+  drops(wins, color).filter((d) => d.drop >= RULES.blunder && d.before > RULES.alreadyLost && !best[d.ply]);
 
 const moveNo = (ply) => Math.floor(ply / 2) + 1; // ply번째 수가 놓이는 수 번호
 
@@ -71,17 +72,17 @@ function wasClose(wins, blunders, gap) {
 }
 
 /**
- * @param {{wins:number[], color:'w'|'b', result:'win'|'loss'|'draw', gap:number, resigned?:boolean}} g
- *   wins: 유저 승률 기록(시작 국면 포함), gap: 상대 레이팅 - 유저 레이팅
+ * @param {{wins:number[], color:'w'|'b', result:'win'|'loss'|'draw', gap:number, resigned?:boolean, best?:boolean[]}} g
+ *   wins: 유저 승률 기록(시작 국면 포함), gap: 상대 레이팅 - 유저 레이팅, best: 수마다 엔진 최선수였는지
  */
-export function classify({ wins, color, result, gap, resigned = false }) {
-  const mine = blundersOf(wins, color);
+export function classify({ wins, color, result, gap, resigned = false, best = [] }) {
+  const mine = blundersOf(wins, color, best);
   if (resigned && wins.length - 1 < RULES.minPlies) return { type: 'void', blunders: mine.length };
   if (result === 'draw') return { type: 'draw', blunders: mine.length };
 
   if (result === 'win') {
     const foe = wins.map((w) => 100 - w);
-    const foeBlunders = blundersOf(foe, color === 'w' ? 'b' : 'w').length;
+    const foeBlunders = blundersOf(foe, color === 'w' ? 'b' : 'w', best).length;
     // 접전 승리는 상대가 접전 패배 조건을 채운 판이다. 레이팅 차이에 따른 완화는 유저용이라 쓰지 않는다.
     if (wasClose(foe, foeBlunders, 0)) return { type: 'closeWin', blunders: mine.length };
     return { type: mine.length ? 'win' : 'crushWin', blunders: mine.length };

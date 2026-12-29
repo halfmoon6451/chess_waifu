@@ -30,6 +30,7 @@ ANTHROPIC_API_KEY=... npm start
 | `src/openings.js` | 캐릭터별 오프닝 북 |
 | `src/bot.js` | 봇이 수를 고르는 방식, 하루의 실수 분포 |
 | `src/analysis.js` | 대국 분석, 복기 장면, 엔진 해설 |
+| `src/spoken.js` | 말로 적은 수 알아듣기 ("나이트를 f3로") |
 | `src/chat.js` | 대화 프롬프트와 기억 |
 | `src/store.js` | 저장소 (지금은 브라우저 localStorage) |
 | `src/totals.js` | 누적 전적과 최근 대국 남기기 |
@@ -41,6 +42,7 @@ ANTHROPIC_API_KEY=... npm start
 
 ```bash
 npm test                          # 규칙과 엔진 테스트
+node scripts/browser-check.mjs    # 브라우저로 버그 재현 확인 (Playwright 필요)
 npm run sim -- 60                 # 봇끼리 붙여서 실력 차이 측정
 node scripts/human-check.mjs      # 하루의 실수를 사람 통계와 비교
 node scripts/tune.mjs 1450,1600 20  # 유나의 엔진 설정 후보 비교
@@ -67,6 +69,8 @@ node scripts/tune.mjs 1450,1600 20  # 유나의 엔진 설정 후보 비교
 
 - 기보와 엔진 평가는 캐릭터마다 최근 5판만 저장한다. 전체 판 수, 승무패, 오프닝별 전적, 실수 횟수는 숫자로 누적한다.
 - 기권은 누르는 순간 저장된다. 분석 중에 창을 닫아도 다시 열면 분석부터 이어서 기록한다.
+- 한 번에 한 탭에서만 플레이한다. 나중에 연 탭이 이어받고, 앞 탭은 저장을 멈춘다.
+- 엔진 최선수를 뒀으면 승률이 떨어져도 블런더로 세지 않는다.
 - 복기에서는 최선수보다 승률이 5%p 미만으로 낮은 수도 좋은 수로 인정한다.
 
 ## 기획안에 숫자가 없어서 임시로 정한 값

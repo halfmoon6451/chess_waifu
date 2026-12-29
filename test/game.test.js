@@ -1,4 +1,4 @@
-import { arrowOf, labelSpots } from '../src/board.js';
+import { arrowOf, labelSpots, material } from '../src/board.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Chess } from '../vendor/chess.js/chess.js';
@@ -166,4 +166,37 @@ test('화살표가 엇갈려도 번호끼리 겹치지 않는다', () => {
     const spots = labelSpots(ucis.map((u) => arrowOf(u, 'b')));
     spots.forEach(([x, y], i) => spots.slice(0, i).forEach(([a, b]) => assert.ok(Math.hypot(a - x, b - y) >= 0.4, ucis.join(' '))));
   }
+});
+
+test('함께 복기를 마친 대국을 캐릭터가 안다', () => {
+  const chess = after('e4 e5 Nf3 Nc6');
+  const moves = chess.history({ verbose: true }).map((m) => m.lan);
+  const game = (id, charId, more = {}) => ({
+    id, charId, color: 'w', result: 'win', type: 'win', blunders: 0, opening: '오픈 게임', moves, sans: chess.history(),
+    evals: Array(5).fill({ win: 50, lines: [] }), pgn: chess.pgn(), reviewed: false, lesson: null, ...more,
+  });
+  const ask = (id, games) => systemPrompt({ character: byId(id), stage: 1, affection: 0, rating: 800, games, totals: emptyTotals(), message: '안녕' });
+  const none = ask('haru', [game(1, 'haru')]);
+  assert.match(none, /나와 함께 복기를 마친 대국: 없음\n/);
+  assert.match(none, /- #1 .*아직 복기 안 함/);
+  // #2를 #3보다 나중에 복기했다. #4는 다른 캐릭터와의 대국이다.
+  const games = [game(1, 'haru'), game(2, 'haru', { reviewed: true, reviewedAt: 200, lesson: '가' }), game(3, 'haru', { reviewed: true, reviewedAt: 100, lesson: '나' }), game(4, 'yuna', { reviewed: true, reviewedAt: 300, lesson: '다' })];
+  const haru = ask('haru', games);
+  assert.match(haru, /함께 복기를 마친 대국: #3, #2 \(가장 최근에 마친 복기는 #2\)/);
+  assert.match(haru, /- #2 .*함께 복기 마침/);
+  assert.match(haru, /#2 \(나와 복기\): 가/);
+  assert.match(haru, /#4 \(유나와 복기\): 다/);
+  // 마친 시각이 없는 예전 기록
+  assert.match(ask('haru', [game(1, 'haru', { reviewed: true })]), /함께 복기를 마친 대국: #1 /);
+});
+
+test('잡은 기물과 점수 차이', () => {
+  assert.deepEqual(material(after('')), { w: { taken: [], lead: 0 }, b: { taken: [], lead: 0 } });
+  // 백이 폰과 퀸을, 흑이 폰을 잡았다
+  assert.deepEqual(material(after('e4 d5 exd5 Qxd5 Nc3 a6 Nxd5')), { w: { taken: ['q', 'p'], lead: 9 }, b: { taken: ['p'], lead: 0 } });
+  assert.deepEqual(material(after('e4 d5 exd5 Qxd5')), { w: { taken: ['p'], lead: 0 }, b: { taken: ['p'], lead: 0 } });
+  // 앙파상
+  assert.deepEqual(material(after('e4 a6 e5 d5 exd6')).w, { taken: ['p'], lead: 1 });
+  // 승격: 잡은 기물 10점에, 폰이 퀸이 되어 8점을 더한다
+  assert.deepEqual(material(after('a4 b5 axb5 a6 bxa6 Bb7 axb7 h6 bxa8=Q')).w, { taken: ['r', 'b', 'p', 'p'], lead: 18 });
 });

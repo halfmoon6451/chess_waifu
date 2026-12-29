@@ -1,6 +1,6 @@
 import { Chess } from '../vendor/chess.js/chess.js';
 import { h, ask, closeDialogs } from './dom.js';
-import { Board } from './board.js';
+import { Board, capturedRow, material } from './board.js';
 import { workerEngine } from './engine.js';
 import { chooseMove } from './bot.js';
 import { CHARACTERS, EVENTS, byId, line } from './characters.js';
@@ -244,7 +244,9 @@ function play() {
   const c = byId(g.charId);
   const mine = g.chess.turn() === g.color;
   g.board.show({ fen: g.chess.fen(), color: g.color, last: g.moves.at(-1), movable: mine && !g.over });
-  const side = [opponent(c)];
+  const count = material(g.chess);
+  const theirs = g.color === 'w' ? 'b' : 'w';
+  const side = [opponent(c), h('div', {}, [capturedRow(c.name, theirs, count[theirs]), capturedRow('나', g.color, count[g.color])])];
   if (g.result) side.push(...resultPanel(g.result));
   else if (g.over) side.push(h('p', { id: 'progress' }, g.progress ?? '대국을 분석하는 중'));
   else {
@@ -517,12 +519,56 @@ function finishReview() {
   const { amount } = bonusOf(g);
   const why = noBonus(g);
   g.reviewed = true;
+  g.reviewedAt = Date.now();
   if (amount) charState(c.id).dayReviews++;
   const gained = amount && addAffection(c.id, amount);
   rv.done = [`오늘 배운 것: ${g.lesson}`, gained ? `복기 완료, 호감도 +${gained}` : why].filter(Boolean);
   persist();
   render();
   openEvents(c);
+}
+
+/** 수를 넘겨 볼 수 있는가. 장면에 답하기 전에는 이 장면의 평가와 다음 수를 숨기므로 넘길 수 없다. */
+const canBrowse = () => !rv.scenes[rv.i] || rv.answered || Boolean(rv.done);
+
+/** 복기에서 다른 수로 옮긴다. 화면을 새로 그려도 스크롤과 포커스는 그대로 둔다. */
+function jump(ply) {
+  const spots = ['.side', '.side .log', '.side .moves'];
+  const tops = spots.map((s) => main.querySelector(s)?.scrollTop);
+  const focus = main.contains(document.activeElement) && document.activeElement;
+  const back = focus && (focus.id ? `#${focus.id}` : focus.closest('.moves') ? '.moves .on' : null);
+  rv.trial = null;
+  rv.ply = Math.max(0, Math.min(rv.g.moves.length, ply));
+  render();
+  // 새로 그린 대화 기록은 맨 아래로 내려가게 예약되어 있어서, 그다음에 되돌린다.
+  queueMicrotask(() => {
+    spots.forEach((s, i) => { const el = main.querySelector(s); if (el && tops[i] !== undefined) el.scrollTop = tops[i]; });
+    if (back) main.querySelector(back)?.focus({ preventScroll: true });
+    showCurrentMove();
+  });
+}
+
+/** 기보 칸 안에서만 스크롤해서 지금 보는 수가 보이게 한다. */
+function showCurrentMove() {
+  const list = main.querySelector('.side .moves');
+  const on = list?.querySelector('.on');
+  if (!on) {
+    if (list) list.scrollTop = 0; // 시작 국면
+    return;
+  }
+  const [box, at] = [list.getBoundingClientRect(), on.getBoundingClientRect()];
+  if (at.top < box.top) list.scrollTop -= box.top - at.top + at.height;
+  else if (at.bottom > box.bottom) list.scrollTop += at.bottom - box.bottom + at.height;
+}
+
+/** 복기 화면에서 방향키로 수를 넘긴다. 글을 쓰는 중이거나 창이 열려 있으면 넘기지 않는다. */
+function onArrow(e) {
+  const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+  if (!step || view !== 'review' || !rv || !canBrowse() || isTaken()) return;
+  if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  if (e.target.closest?.('input, select, textarea') || document.getElementById('dialog').open) return;
+  e.preventDefault();
+  jump(rv.ply + step);
 }
 
 function review() {
@@ -532,10 +578,9 @@ function review() {
   const scene = rv.scenes[rv.i];
   const at = rv.trial ?? { fen: fenAt(g.moves, rv.ply), last: g.moves[rv.ply - 1] };
   const atScene = scene && (rv.trial || rv.ply === scene.ply);
-  const jump = (ply) => { rv.trial = null; rv.ply = Math.max(0, Math.min(g.moves.length, ply)); render(); };
   const win = rv.trial ? '' : `백 승률 ${pct(g.evals[rv.ply].win)}`;
   // 답하기 전에는 이 장면의 평가와 다음 수를 숨긴다.
-  const hide = scene && !rv.answered && !rv.done;
+  const hide = !canBrowse();
   rv.board.show({
     ...at,
     color: g.color,
@@ -575,7 +620,11 @@ function review() {
     side.push(
       h('p', {}, `${rv.ply ? `${moveLabel(rv.ply - 1)} ${g.sans[rv.ply - 1]}` : '시작 국면'} ${win}`),
       evalGraph(g, rv.ply),
-      h('div', { class: 'row' }, [h('button', { onclick: () => jump(rv.ply - 1) }, '이전 수'), h('button', { onclick: () => jump(rv.ply + 1) }, '다음 수')]),
+      h('div', { class: 'row' }, [
+        h('button', { id: 'prev', onclick: () => jump(rv.ply - 1) }, '이전 수'),
+        h('button', { id: 'next', onclick: () => jump(rv.ply + 1) }, '다음 수'),
+        h('span', { class: 'note' }, '방향키 ←, →로도 넘길 수 있어.'),
+      ]),
       moveList(g.sans, { on: rv.ply - 1, bad, onclick: (i) => jump(i + 1) }),
       h('button', { onclick: (e) => copy(e.target, g.pgn) }, 'PGN 복사'),
     );
@@ -724,13 +773,14 @@ function records() {
     h('h2', {}, '최근 대국'),
     h('p', { class: 'note' }, `기보와 복기는 캐릭터마다 최근 ${RULES.keepGames}판까지 남아.`),
     h('div', { class: 'scroll' }, h('table', {}, [
-      h('thead', {}, h('tr', {}, ['번호', '상대', '결과', '오프닝', '호감도', '복기'].map((t) => h('th', {}, t)))),
+      h('thead', {}, h('tr', {}, ['번호', '상대', '결과', '오프닝', '호감도', '복기 완료', ''].map((t) => h('th', {}, t)))),
       h('tbody', {}, state.games.toReversed().map((g) => h('tr', { title: summary(g) }, [
         h('td', {}, `#${g.id}`),
         h('td', {}, byId(g.charId).name),
         h('td', {}, `${RESULT[g.result]} (${RESULT_NAMES[g.type]})`),
         h('td', {}, g.opening),
         h('td', {}, String(g.delta)),
+        h('td', { class: g.reviewed ? 'done' : 'note' }, g.reviewed ? '✓ 완료' : '아직'),
         h('td', {}, h('button', { onclick: () => openReview(g) }, g.reviewed ? '다시 보기' : '복기하기')),
       ]))),
     ])),
@@ -774,6 +824,7 @@ function start() {
   render();
 }
 
+document.addEventListener('keydown', onArrow);
 window.addEventListener('storage', checkTaken);
 window.addEventListener('pageshow', (e) => { if (e.persisted) checkTaken(); });
 start();

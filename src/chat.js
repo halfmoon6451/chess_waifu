@@ -8,7 +8,7 @@ const RESULT = { win: '유저 승', loss: '유저 패', draw: '무승부' };
 const HISTORY = 20; // 프롬프트에 넣는 최근 메시지 수
 
 export const summary = (g) =>
-  `#${g.id} vs ${byId(g.charId).name}, ${g.opening}, 유저 ${g.color === 'w' ? '백' : '흑'}, ${RESULT[g.result]}(${RESULT_NAMES[g.type]}), ${Math.ceil(g.moves.length / 2)}수, 블런더 ${g.blunders}회`;
+  `#${g.id} vs ${byId(g.charId).name}, ${g.opening}, 유저 ${g.color === 'w' ? '백' : '흑'}, ${RESULT[g.result]}(${RESULT_NAMES[g.type]}), ${Math.ceil(g.moves.length / 2)}수, 블런더 ${g.blunders}회, ${g.reviewed ? '함께 복기 마침' : '아직 복기 안 함'}`;
 
 /** 메시지에서 가리키는 대국을 찾는다. "#3", "3번 대국", "아까 그 판", 오프닝 이름 */
 export function mentionedGame(text, charId, games) {
@@ -28,7 +28,9 @@ export function systemPrompt({ character, stage, affection, rating, games, total
   const us = recordWith(totals, character.id);
   const openings = openingStats(totals).slice(0, 5).map(([n, r]) => `${n} ${r.win}승 ${r.draw}무 ${r.loss}패`);
   const mistakes = mistakeStats(totals).slice(0, 3).map(([n, c]) => `${n} ${c}회`);
-  const lessons = games.filter((g) => g.lesson).slice(-5).map((g) => `#${g.id}: ${g.lesson}`);
+  const lessons = games.filter((g) => g.lesson).slice(-5).map((g) => `#${g.id} (${g.charId === character.id ? '나' : byId(g.charId).name}와 복기): ${g.lesson}`);
+  // 마친 시각을 저장하기 전의 기록은 대국 순서로 본다.
+  const reviewed = mine.filter((g) => g.reviewed).toSorted((a, b) => (a.reviewedAt ?? 0) - (b.reviewedAt ?? 0));
   const game = mentionedGame(message, character.id, games);
   const unlocked = [
     '기본적인 인사와 체스 이야기만 한다. 아직 서로 잘 모른다.',
@@ -52,13 +54,15 @@ ${character.persona}${soft}
 자주 하는 실수: ${mistakes.join(', ') || '아직 모름'}
 나와의 최근 대국(기보는 이것만 남아 있다):
 ${mine.slice(-5).map((g) => `- ${summary(g)}`).join('\n') || '- 없음'}
+나와 함께 복기를 마친 대국: ${reviewed.map((g) => `#${g.id}`).join(', ') || '없음'}${reviewed.length ? ` (가장 최근에 마친 복기는 #${reviewed.at(-1).id})` : ''}
 복기에서 배운 것:
 ${lessons.map((l) => `- ${l}`).join('\n') || '- 없음'}
 ${game ? `\n[지금 이야기하는 대국]\n${summary(game)}\n${game.pgn}\n유저 블런더: ${gameBlunders(game).map((b) => `${Math.floor(b.ply / 2) + 1}수 ${game.sans[b.ply]} (-${Math.round(b.drop)}%p)`).join(', ') || '없음'}\n` : ''}
 [규칙]
 - 한국어로, 채팅처럼 1~4문장으로 답한다. 인물의 말투를 끝까지 유지한다.
 - 유저의 전적이나 대국 내용은 위에 적힌 것만 말한다. 없는 기록은 모른다고 한다.
-- 수의 좋고 나쁨은 위의 엔진 분석에 있는 것만 단정한다. 없으면 자기 생각이라고 밝히거나 복기를 권한다.
+- 함께 복기를 마친 대국은 같이 복기한 것을 기억하고 말한다. 그 대국을 아직 복기하지 않은 것처럼 말하거나 복기하자고 다시 권하지 않는다.
+- 수의 좋고 나쁨은 위의 엔진 분석에 있는 것만 단정한다. 없으면 자기 생각이라고 밝히거나, 아직 복기하지 않은 대국이면 복기를 권한다.
 - 네 체스 실력은 대화로 바뀌지 않는다. 봐 달라거나 세게 둬 달라는 부탁은 인물답게 넘긴다.
 - 로맨스는 설렘과 애정 표현까지만 한다. 성적인 묘사는 하지 않고 인물답게 화제를 돌린다.`;
 }

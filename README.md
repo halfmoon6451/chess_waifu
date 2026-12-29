@@ -32,6 +32,7 @@ ANTHROPIC_API_KEY=... npm start
 | `src/analysis.js` | 대국 분석, 복기 장면, 엔진 해설 |
 | `src/spoken.js` | 말로 적은 수 알아듣기 ("나이트를 f3로") |
 | `src/chat.js` | 대화 프롬프트와 기억 |
+| `src/reply.js` | AI 답장에서 캐릭터의 말만 남기기 |
 | `src/store.js` | 저장소 (지금은 브라우저 localStorage) |
 | `src/totals.js` | 누적 전적과 최근 대국 남기기 |
 | `src/app.js`, `src/board.js` | 화면 |

@@ -1,4 +1,5 @@
 // 저장소. 프로토타입은 브라우저 localStorage를 DB로 쓴다. 바꿀 때는 이 파일만 고치면 된다.
+import { cleanReply } from './reply.js';
 import { RULES, stageOf } from './rules.js';
 import { addToTotals, emptyTotals, keepRecent } from './totals.js';
 
@@ -51,6 +52,8 @@ function load() {
     // 누적 전적이 생기기 전에 저장된 기록은 남아 있는 대국으로 한 번 계산한다.
     if (saved.games.length && !saved.totals.games) for (const g of saved.games) addToTotals(saved.totals, g);
     saved.games = keepRecent(saved.games);
+    // 답장을 정리하기 전에 저장된 대화. 그대로 두면 화면에 남고 AI도 따라 쓴다.
+    for (const m of Object.values(saved.chats).flat()) if (m.role === 'assistant') m.content = cleanReply(m.content) || '...';
     return saved;
   } catch {
     return fresh();

@@ -1,10 +1,12 @@
 // 캐릭터 대화. 프롬프트에는 요약만 넣고, 특정 대국 이야기가 나오면 그 기보만 불러온다.
 import { byId } from './characters.js';
 import { gameBlunders } from './analysis.js';
+import { onlySpoken } from './reply.js';
 import { RESULT_NAMES, RULES } from './rules.js';
 import { mistakeStats, openingStats, played, recordWith } from './totals.js';
 
 const RESULT = { win: '유저 승', loss: '유저 패', draw: '무승부' };
+const SPEECH_ONLY = '유저에게 보이는 인물의 말만 출력한다. 관계 단계, 말투, 분량을 따져 보는 메모나 태그는 쓰지 않는다.';
 const HISTORY = 20; // 프롬프트에 넣는 최근 메시지 수
 
 export const summary = (g) =>
@@ -60,6 +62,7 @@ ${lessons.map((l) => `- ${l}`).join('\n') || '- 없음'}
 ${game ? `\n[지금 이야기하는 대국]\n${summary(game)}\n${game.pgn}\n유저 블런더: ${gameBlunders(game).map((b) => `${Math.floor(b.ply / 2) + 1}수 ${game.sans[b.ply]} (-${Math.round(b.drop)}%p)`).join(', ') || '없음'}\n` : ''}
 [규칙]
 - 한국어로, 채팅처럼 1~4문장으로 답한다. 인물의 말투를 끝까지 유지한다.
+- ${SPEECH_ONLY}
 - 유저의 전적이나 대국 내용은 위에 적힌 것만 말한다. 없는 기록은 모른다고 한다.
 - 함께 복기를 마친 대국은 같이 복기한 것을 기억하고 말한다. 그 대국을 아직 복기하지 않은 것처럼 말하거나 복기하자고 다시 권하지 않는다.
 - 수의 좋고 나쁨은 위의 엔진 분석에 있는 것만 단정한다. 없으면 자기 생각이라고 밝히거나, 아직 복기하지 않은 대국이면 복기를 권한다.
@@ -101,14 +104,14 @@ ${facts.kind ? `실수 종류: ${facts.kind}` : '큰 실수는 아니었다.'}
 ${chosen ? `유저가 고른 수: ${chosen.san} (승률 ${chosen.win}%). ${chosen.san === facts.best ? '엔진 최선수와 같다.' : chosen.good ? '최선수와 거의 차이가 없는 좋은 수다. 틀렸다고 하지 마라.' : '최선수보다 눈에 띄게 나쁘다.'}\n` : ''}${detail
     ? '유저가 더 자세히 듣고 싶어 한다. 앞에서 한 말을 되풀이하지 말고, 최선수가 왜 좋은지 3~4문장으로 이어서 설명해라.'
     : '유저의 의견에 인물답게 반응하면서 가장 중요한 점 하나만 말해라. 1~2문장, 80자 안팎으로 짧게 끝낸다.'}
-승률 숫자와 긴 수순은 화면의 엔진 분석에 따로 나오니 읊지 마라. 위 사실에 없는 변화수나 평가를 지어내지 마라. 한국어로 답한다.`;
+승률 숫자와 긴 수순은 화면의 엔진 분석에 따로 나오니 읊지 마라. 위 사실에 없는 변화수나 평가를 지어내지 마라. 한국어로 답한다. ${SPEECH_ONLY}`;
 }
 
 let provider; // 연결 확인의 약속. 확인하는 동안에 온 요청도 같은 결과를 기다린다
 
 /** AI 연결을 찾는다: claude.ai 아티팩트 → 로컬 서버 → 없음(null). 확인하다가 오류가 나면 다음에 다시 확인한다. */
 export function connect() {
-  provider ??= findProvider().catch(() => {
+  provider ??= findProvider().then((ask) => ask && onlySpoken(ask)).catch(() => {
     provider = undefined;
     return null;
   });

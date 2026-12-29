@@ -20,7 +20,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const base = (o = {}) => ({ rating: 1000, settings: { scenes: 3 }, chars: {}, games: [], chats: {}, current: null, ...o });
 
 /** AI 응답은 모의다. */
-async function open(state, { ready = true, checkDelay = 0, replyDelay = 0, status = 200 } = {}) {
+async function open(state, { ready = true, checkDelay = 0, replyDelay = 0, status = 200, text = '모의 답장' } = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
   const errors = [];
   const ai = { posts: [], status };
@@ -28,7 +28,7 @@ async function open(state, { ready = true, checkDelay = 0, replyDelay = 0, statu
     const post = r.request().method() === 'POST';
     if (post) ai.posts.push(r.request().postDataJSON());
     await sleep(post ? replyDelay : checkDelay);
-    await r.fulfill(post ? { status: ai.status, json: ai.status === 200 ? { text: '모의 답장' } : { error: '모의 오류' } } : { json: { ready } }).catch(() => {});
+    await r.fulfill(post ? { status: ai.status, json: ai.status === 200 ? { text } : { error: '모의 오류' } } : { json: { ready } }).catch(() => {});
   });
   const tab = async () => {
     const p = await ctx.newPage();
@@ -263,6 +263,32 @@ const checks = {
       assert.deepEqual(errors, []);
     }
     return [];
+  },
+  async '메모: 세 캐릭터의 대화와 복기에서 AI의 메모가 보이지 않는다'() {
+    const leak = '낯섦 단계이니 다정하게. 1~4문장.\n</reasoning_effort>\n\n모의 답장';
+    const old = [{ role: 'user', content: '</reasoning_effort>가 뭐야?' }, { role: 'assistant', content: leak.replace('모의 답장', '예전 답장') }];
+    const { p, errors, ai } = await open(base({ games: [played], chats: { yuna: old } }), { text: leak });
+    for (const id of ['haru', 'yuna', 'bobby']) {
+      await talk(p, id);
+      await say(p, '안녕');
+      await p.getByText('모의 답장').waitFor();
+      const shown = await p.locator('.log .say:not(.me)').allInnerTexts();
+      assert.ok(!shown.join().match(/단계이니|reasoning/), id);
+      if (id === 'yuna') assert.ok(shown.some((t) => t.includes('예전 답장')));
+      await p.click('[aria-label="캐릭터 선택으로"]');
+    }
+    const sent = ai.posts.flatMap((b) => b.messages);
+    assert.ok(!sent.some((m) => m.role === 'assistant' && /reasoning/.test(m.content)));
+    assert.equal((await saved(p)).chats.yuna[0].content, old[0].content, '유저가 쓴 글은 그대로 둔다');
+    await nav(p, '기록');
+    await p.click('text=복기하기');
+    await p.locator('.choices button').first().click();
+    await p.click('.more:not([disabled])');
+    await p.locator('.more').waitFor({ state: 'detached' });
+    const log = await p.locator('.side .log').innerText();
+    assert.equal(log.match(/모의 답장/g).length, 2);
+    assert.ok(!/단계이니|reasoning/.test(log));
+    return errors;
   },
 };
 

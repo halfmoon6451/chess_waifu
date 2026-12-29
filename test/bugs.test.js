@@ -6,6 +6,7 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { explain, gameBlunders, isGood, knownWin, pickScenes, sceneFacts } from '../src/analysis.js';
+import { cleanReply, onlySpoken } from '../src/reply.js';
 import { classify } from '../src/rules.js';
 import { findMove } from '../src/spoken.js';
 
@@ -129,4 +130,27 @@ test('서버는 잘못된 주소에도 꺼지지 않고, 긴 한글을 깨뜨리
     server.kill();
     api.close();
   }
+});
+
+// 2026-12-30 유나와의 대화에서 실제로 나온 답장
+const LEAK = '유나는 낯섦 단계(3/200)이니 다정하지만 선을 지키는 위로. 1~4문장, 존댓말.\n</reasoning_effort>\n\n오늘 많이 힘드셨군요. 편하게 쉬다 가셔도 돼요.';
+const SPOKEN = '오늘 많이 힘드셨군요. 편하게 쉬다 가셔도 돼요.';
+
+test('AI가 속으로 정리한 글과 태그는 답장에서 뺀다', () => {
+  assert.equal(cleanReply(LEAK), SPOKEN);
+  assert.equal(cleanReply(`<thinking>메모</thinking>\n${SPOKEN}`), SPOKEN);
+  assert.equal(cleanReply(`<thinking>메모</thinking>메모\n</reasoning_effort>${SPOKEN}`), SPOKEN);
+  assert.equal(cleanReply(`${SPOKEN}\n<reasoning effort="low">메모`), SPOKEN);
+  assert.equal(cleanReply(`<reply>${SPOKEN}</reply>`), SPOKEN);
+  assert.equal(cleanReply('메모</thinking>'), '');
+  for (const t of [SPOKEN, '너 좋아 <3 진짜로 >_<', '1. e4 e5 2. Nf3 <e4> 칸!', '승률 30% < 50% 야.\n\n다음 줄']) assert.equal(cleanReply(t), t);
+});
+
+test('말이 없는 답장은 한 번만 다시 묻는다', async () => {
+  let calls = 0;
+  assert.equal(await onlySpoken(async () => (calls++ ? LEAK : '메모</thinking>'))('', []), SPOKEN);
+  assert.equal(calls, 2);
+  calls = 0;
+  await assert.rejects(onlySpoken(async () => { calls++; return ''; })('', []), /비어/);
+  assert.equal(calls, 2);
 });

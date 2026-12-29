@@ -172,4 +172,9 @@ ul { margin: 0; padding-left: 1.6rem; }
 a { color: var(--accent); }
 dialog { max-width: 46rem; padding: 1.8rem; border: 1px solid var(--line); border-radius: 1rem; background: var(--panel-solid); color: var(--text); }
 dialog > * + * { margin-top: 1rem; }
+/* 첫 화면과 색 고르기 창 */
+.big { font-size: 1.45rem; }
+.narrow.big { width: 62rem; }
+.big h2 { font-size: 2rem; }
+.big button { min-height: 3.6rem; padding: 0.4rem 1.5rem; font-size: 1.5rem; }
 dialog::backdrop { background: rgb(6 10 19 / 60%); }

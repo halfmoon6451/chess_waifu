@@ -144,7 +144,7 @@ function forget() {
 
 function welcome() {
   const levels = [['처음이야', 500], ['규칙은 알아', 900], ['꽤 둬 봤어', 1300], ['잘 둬', 1700]];
-  return h('section', { class: 'panel narrow' }, [
+  return h('section', { class: 'panel narrow big' }, [
     h('h2', {}, '체스 실력이 어느 정도야?'),
     h('p', {}, '시작 레이팅만 정하는 거고, 대국하면서 자동으로 맞춰져.'),
     h('div', { class: 'row' }, levels.map(([t, r]) => h('button', { onclick: () => { state.rating = r; persist(); render(); } }, `${t} (${r})`))),
@@ -185,7 +185,7 @@ async function openEvents(c, firstWin = false) {
 let game = null; // { chess, moves, board, analyst, over, ending, progress, result }
 
 async function pickColor(charId) {
-  const color = await ask('어느 쪽으로 둘래?', [['백', 'w'], ['흑', 'b'], ['무작위', Math.random() < 0.5 ? 'w' : 'b']]);
+  const color = await ask('어느 쪽으로 둘래?', [['백', 'w'], ['흑', 'b'], ['무작위', Math.random() < 0.5 ? 'w' : 'b']], [], { big: true });
   if (color) startGame(charId, color);
 }
 

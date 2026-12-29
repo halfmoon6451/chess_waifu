@@ -15,11 +15,11 @@ let round = 0;
 
 /**
  * 버튼 목록을 띄우고 고른 값을 돌려준다. 닫으면 null.
- * @param {{until?: Promise}} o until: 이 약속이 끝나면 창을 저절로 닫는다
+ * @param {{until?: Promise, big?: boolean}} o until: 이 약속이 끝나면 창을 저절로 닫는다, big: 글자와 버튼을 크게
  */
-export function ask(title, options, body = [], { until } = {}) {
+export function ask(title, options, body = [], { until, big } = {}) {
   const mine = round;
-  const answer = turn.then(() => (mine === round ? show(title, options, body, until) : null));
+  const answer = turn.then(() => (mine === round ? show(title, options, body, until, big) : null));
   turn = answer;
   return answer;
 }
@@ -30,8 +30,9 @@ export function closeDialogs() {
   document.getElementById('dialog').close();
 }
 
-function show(title, options, body, until) {
+function show(title, options, body, until, big = false) {
   const d = document.getElementById('dialog');
+  d.classList.toggle('big', big);
   return new Promise((resolve) => {
     let value = null;
     let open = true;

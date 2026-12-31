@@ -179,19 +179,19 @@ dialog > * + * { margin-top: 1rem; }
 .big button { min-height: 3.6rem; padding: 0.4rem 1.5rem; font-size: 1.5rem; }
 dialog::backdrop { background: rgb(6 10 19 / 60%); }
 
-/* 이벤트 장면: 그림(3:2) 아래에 말주머니가 붙는다. */
-dialog.event { width: 60rem; max-width: none; padding: 0; overflow: hidden; }
-.event h2 { position: absolute; z-index: 1; left: 1.2rem; top: 1.2rem; padding: 0.3rem 1rem; border-radius: 0.6rem; background: var(--panel); font-size: 1.25rem; }
-.event > .scene { margin: 0; cursor: pointer; }
-.event-picture { position: relative; height: 39rem; overflow: hidden; background: url("assets/backgrounds/cafe-sunset.webp") center / cover; }
-.event-picture img { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* 이벤트 장면: 그림이 화면(16:9)을 가득 채우고, 말풍선이 그림 아래쪽 위에 뜬다. */
+dialog.event { width: 100rem; height: 56.25rem; max-width: none; max-height: none; padding: 0; border: 0; border-radius: 0; overflow: hidden; }
+.event h2 { position: absolute; z-index: 1; left: 2rem; top: 1.5rem; padding: 0.3rem 1rem; border-radius: 0.6rem; background: var(--panel); font-size: 1.25rem; }
+.event > .scene { position: relative; height: 100%; margin: 0; cursor: pointer; background: url("assets/backgrounds/cafe-sunset.webp") center / cover; }
+.scene img { position: absolute; inset: 0; width: 100%; height: 100%; }
 .event-cast { top: 2rem; object-fit: contain; object-position: bottom; }
-.haru .event-cast { top: 3.8rem; }
-.event-image { object-fit: contain; background: #060a13; }
+.haru .event-cast { top: 5rem; }
+.event-image { object-fit: cover; }
 .event-image[hidden] { display: none; }
-.talkbox { display: flex; align-items: center; gap: 1.2rem; height: 13rem; padding: 2rem 1.5rem 1.2rem; }
-.bubble { position: relative; flex: 1; align-self: stretch; display: grid; align-content: center; gap: 0.3rem; padding: 0.8rem 1.6rem; border-radius: 1.4rem; background: #fff7ea; color: #2b2233; font-size: 1.5rem; line-height: 1.45; }
-.bubble b { font-size: 1.15rem; color: color-mix(in srgb, var(--accent) 55%, #2b2233); }
-.told { background: rgb(255 240 220 / 14%); color: var(--text); }
+.bubble { position: absolute; inset: auto 12rem 2.5rem; min-height: 10rem; display: flex; align-items: center; gap: 2rem; padding: 1.2rem 1.6rem 1.2rem 2.2rem; border-radius: 1.6rem; background: #fff7ea; color: #2b2233; font-size: 1.7rem; line-height: 1.45; box-shadow: 0 0.6rem 2rem rgb(6 10 19 / 45%); }
+.line { flex: 1; }
+.line b { display: block; font-size: 1.25rem; color: color-mix(in srgb, var(--accent) 55%, #2b2233); }
+.bubble button { flex: none; align-self: end; }
+.told { background: rgb(13 21 38 / 88%); color: var(--text); }
 /* 말하는 줄만 꼬리가 그림 속 캐릭터를 가리킨다. */
-.spoken::before { content: ""; position: absolute; left: 50%; bottom: 100%; translate: -50% 1px; border: 1.1rem solid transparent; border-top: 0; border-bottom: 1.3rem solid #fff7ea; }
+.spoken::before { content: ""; position: absolute; left: 50%; bottom: 100%; translate: -50% 1px; border: 1.2rem solid transparent; border-top: 0; border-bottom: 1.4rem solid #fff7ea; }

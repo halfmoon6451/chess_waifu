@@ -209,7 +209,7 @@ const checks = {
     }
     return all;
   },
-  async '이벤트 장면: 그림이 있으면 나오고 없으면 캐릭터가 나오며, 말주머니가 한 줄씩 넘어간다'() {
+  async '이벤트 장면: 그림이 있으면 나오고 없으면 캐릭터가 나오며, 말풍선이 한 줄씩 넘어간다'() {
     const { p, ctx, errors } = await open(base({ chars: { yuna: { affection: 199, seen: ['firstWin', '2', '3', '4', '5'] } } }));
     await ctx.route('**/assets/events/yuna-155.webp', (r) => r.fulfill({ path: fileURLToPath(new URL('../assets/backgrounds/cafe-sunset.webp', import.meta.url)) }));
     await talk(p, 'yuna');
@@ -218,7 +218,12 @@ const checks = {
     await p.locator('.event-image').waitFor();
     assert.equal(await p.locator('.bubble.told b').count(), 0, '상황 설명에는 이름이 없다');
     await shot(p, 'event-with-image');
-    await p.click('.event-picture');
+    const box = (sel) => p.locator(sel).boundingBox();
+    assert.deepEqual(await box('.event-image'), { x: 0, y: 0, width: 1280, height: 720 }, '그림이 화면을 가득 채운다');
+    const [b, n] = [await box('.bubble'), await box('.bubble button')];
+    assert.ok(b.y > 360 && b.y + b.height < 720, '말풍선은 그림 위 아래쪽에 있다');
+    assert.ok(n.x > b.x && n.y > b.y && n.x + n.width < b.x + b.width && n.y + n.height < b.y + b.height, '버튼이 말풍선 안에 있다');
+    await p.mouse.click(640, 200); // 그림 위쪽
     assert.equal(await p.locator('.bubble.spoken b').innerText(), '유나');
     await shot(p, 'event-spoken');
     await p.keyboard.press('Enter');
@@ -231,7 +236,7 @@ const checks = {
       assert.equal(await p.locator('.event-image').isVisible(), false);
       assert.ok(await p.locator('.event-cast').isVisible());
       const fits = await p.locator('.bubble').evaluate((b) => b.scrollHeight <= b.clientHeight);
-      assert.ok(fits, `${name} 대사가 말주머니에 들어간다`);
+      assert.ok(fits, `${name} 대사가 말풍선에 들어간다`);
       await playEvent(p);
     }
     await p.click('.primary');

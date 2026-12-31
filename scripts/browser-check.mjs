@@ -213,6 +213,7 @@ const checks = {
     const { p, ctx, errors } = await open(base({ chars: { yuna: { affection: 199, seen: ['firstWin', '2', '3', '4', '5'] } } }));
     await ctx.route('**/assets/events/yuna-155.webp', (r) => r.fulfill({ path: fileURLToPath(new URL('../assets/backgrounds/cafe-sunset.webp', import.meta.url)) }));
     await talk(p, 'yuna');
+    await ctx.route(/yuna-(first-win|20|65|110)\.webp/, (r) => r.fulfill({ status: 404 })); // 그림이 없는 상황
     const past = async (name) => { await p.click('button:has-text("지난 이벤트")'); await p.click(`#dialog button:has-text("${name}")`); await p.locator('.scene').waitFor(); };
     await past('연인 단계');
     await p.locator('.event-image').waitFor();

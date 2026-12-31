@@ -171,8 +171,36 @@ function openChat(id) {
   go('chat');
 }
 
-const eventTitle = (k) => (k === 'firstWin' ? '첫 승리' : `${RULES.stages[k - 1].name} 단계`);
-const showEvent = (c, k) => ask(`${c.name}: ${eventTitle(k)}`, [['닫기', true]], EVENTS[c.id][k].map((t) => h('p', {}, t)));
+const EVENT_TITLES = { firstWin: '첫 승리', ending: '진엔딩' };
+const eventTitle = (k) => EVENT_TITLES[k] ?? `${RULES.stages[k - 1].name} 단계`;
+/** 이벤트 그림. 예: haru-first-win.webp, haru-20.webp(친해짐), haru-200.webp(진엔딩) */
+const eventImage = (c, k) => `assets/events/${c.id}-${{ firstWin: 'first-win', ending: RULES.max }[k] ?? RULES.stages[k - 1].from}.webp`;
+
+/** 이벤트 장면. 화면을 채운 그림 위 말풍선에 대사가 한 줄씩 나온다. 그림이 아직 없으면 카페에 선 캐릭터를 보여준다. */
+function showEvent(c, k) {
+  const lines = EVENTS[c.id][k];
+  const title = eventTitle(k);
+  const picture = h('img', { class: 'event-image', src: eventImage(c, k), alt: `${c.name} ${title} 장면`, hidden: true, onload: () => { picture.hidden = false; } });
+  const text = h('div', { class: 'line', 'aria-live': 'polite' });
+  const next = h('button', { class: 'primary' });
+  const bubble = h('div', {}, [text, next]);
+  let at = 0;
+  let finish;
+  const done = new Promise((resolve) => { finish = resolve; });
+  const say = () => {
+    const spoken = lines[at].startsWith('"'); // 따옴표로 시작하지 않는 줄은 상황 설명이다
+    bubble.className = `bubble ${spoken ? 'spoken' : 'told'}`;
+    text.replaceChildren(...(spoken ? [h('b', {}, c.name)] : []), h('p', {}, lines[at]));
+    next.textContent = at < lines.length - 1 ? '다음' : '닫기';
+    next.focus(); // 그림을 눌러 넘긴 뒤에도 Enter로 넘길 수 있게
+  };
+  say();
+  // 장면 어디를 눌러도 넘어간다. 버튼을 누른 것도 여기로 올라온다.
+  const scene = h('div', { class: `scene ${c.id}`, onclick: () => (++at < lines.length ? say() : finish()) }, [
+    h('img', { class: 'event-cast', src: `assets/characters/${c.id}.png`, alt: '' }), picture, bubble,
+  ]);
+  return ask(`${c.name}: ${title}`, [], [scene], { until: done, look: 'event' });
+}
 
 async function openEvents(c, firstWin = false) {
   const keys = newEvents(c.id, firstWin);
@@ -185,7 +213,7 @@ async function openEvents(c, firstWin = false) {
 let game = null; // { chess, moves, board, analyst, over, ending, progress, result }
 
 async function pickColor(charId) {
-  const color = await ask('어느 쪽으로 둘래?', [['백', 'w'], ['흑', 'b'], ['무작위', Math.random() < 0.5 ? 'w' : 'b']], [], { big: true });
+  const color = await ask('어느 쪽으로 둘래?', [['백', 'w'], ['흑', 'b'], ['무작위', Math.random() < 0.5 ? 'w' : 'b']], [], { look: 'big' });
   if (color) startGame(charId, color);
 }
 

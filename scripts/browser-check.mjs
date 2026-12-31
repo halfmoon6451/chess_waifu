@@ -45,6 +45,17 @@ async function open(state, { ready = true, checkDelay = 0, replyDelay = 0, statu
 const saved = (p) => p.evaluate((k) => JSON.parse(localStorage.getItem(k)), KEY);
 const talk = (p, id) => p.click(`.pick.${id}`);
 const say = async (p, text) => { await p.fill('#message', text); await p.press('#message', 'Enter'); };
+/** 이벤트 장면을 끝까지 넘기고, 나온 줄을 돌려준다 */
+const playEvent = async (p) => {
+  const lines = [];
+  for (let more = true; more;) {
+    lines.push(await p.locator('.bubble p').innerText());
+    more = (await p.locator('.scene button').innerText()) === '다음';
+    await p.click('.scene button');
+  }
+  await p.locator('.scene').waitFor({ state: 'hidden' });
+  return lines;
+};
 const nav = (p, name) => p.locator('#nav button', { hasText: name }).click();
 
 /** 복기할 수 있는 끝난 대국. 유저(백)가 20수에서 기권했다 */
@@ -172,8 +183,65 @@ const checks = {
     assert.equal(await p.locator('#dialog h2').innerText(), '어느 쪽으로 둘래?');
     await p.click('#dialog button:has-text("백")');
     await p.getByText('하루: 친해짐 단계').waitFor();
-    await p.click('#dialog button');
+    await playEvent(p);
     assert.equal((await saved(p)).current.color, 'w');
+    return errors;
+  },
+  async '진엔딩: 호감도 200에 한 번 열리고, 지난 이벤트에서 다시 볼 수 있다'() {
+    const all = [];
+    for (const [id, name, text] of [['haru', '하루', '우리 셋이서 두는 날'], ['yuna', '유나', '이제 이 카페'], ['bobby', '바비', '기보 노트 맨 앞에']]) {
+      const { p, errors } = await open(base({ chars: { [id]: { affection: 199, seen: ['firstWin', '2', '3', '4', '5'] } } }));
+      await talk(p, id);
+      await say(p, '안녕');
+      await p.getByText(`${name}: 진엔딩`).waitFor();
+      await shot(p, `ending-${id}`);
+      const lines = await playEvent(p);
+      assert.equal(lines.length, 3);
+      assert.ok(lines.some((l) => l.includes(text)));
+      await say(p, '또 안녕');
+      await p.waitForFunction(() => document.querySelectorAll('.log .me').length === 2);
+      await sleep(500);
+      assert.equal(await p.locator('#dialog').isVisible(), false, '다시 열리지 않는다');
+      await p.click('button:has-text("지난 이벤트")');
+      await p.click('#dialog button:has-text("진엔딩")');
+      assert.deepEqual(await playEvent(p), lines);
+      all.push(...errors);
+    }
+    return all;
+  },
+  async '이벤트 장면: 그림이 있으면 나오고 없으면 캐릭터가 나오며, 말풍선이 한 줄씩 넘어간다'() {
+    const { p, ctx, errors } = await open(base({ chars: { yuna: { affection: 199, seen: ['firstWin', '2', '3', '4', '5'] } } }));
+    await ctx.route('**/assets/events/yuna-155.webp', (r) => r.fulfill({ path: fileURLToPath(new URL('../assets/backgrounds/cafe-sunset.webp', import.meta.url)) }));
+    await talk(p, 'yuna');
+    await ctx.route(/yuna-(first-win|20|65|110)\.webp/, (r) => r.fulfill({ status: 404 })); // 그림이 없는 상황
+    const past = async (name) => { await p.click('button:has-text("지난 이벤트")'); await p.click(`#dialog button:has-text("${name}")`); await p.locator('.scene').waitFor(); };
+    await past('연인 단계');
+    await p.locator('.event-image').waitFor();
+    assert.equal(await p.locator('.bubble.told b').count(), 0, '상황 설명에는 이름이 없다');
+    await shot(p, 'event-with-image');
+    const box = (sel) => p.locator(sel).boundingBox();
+    assert.deepEqual(await box('.event-image'), { x: 0, y: 0, width: 1280, height: 720 }, '그림이 화면을 가득 채운다');
+    const [b, n] = [await box('.bubble'), await box('.bubble button')];
+    assert.ok(b.y > 360 && b.y + b.height < 720, '말풍선은 그림 위 아래쪽에 있다');
+    assert.ok(n.x > b.x && n.y > b.y && n.x + n.width < b.x + b.width && n.y + n.height < b.y + b.height, '버튼이 말풍선 안에 있다');
+    await p.mouse.click(640, 200); // 그림 위쪽
+    assert.equal(await p.locator('.bubble.spoken b').innerText(), '유나');
+    await shot(p, 'event-spoken');
+    await p.keyboard.press('Enter');
+    assert.equal(await p.locator('.scene button').innerText(), '닫기');
+    await p.keyboard.press('Enter');
+    await p.locator('.scene').waitFor({ state: 'hidden' });
+    for (const name of ['첫 승리', '친해짐 단계', '가까움 단계', '특별함 단계']) {
+      await past(name);
+      await sleep(200);
+      assert.equal(await p.locator('.event-image').isVisible(), false);
+      assert.ok(await p.locator('.event-cast').isVisible());
+      const fits = await p.locator('.bubble').evaluate((b) => b.scrollHeight <= b.clientHeight);
+      assert.ok(fits, `${name} 대사가 말풍선에 들어간다`);
+      await playEvent(p);
+    }
+    await p.click('.primary');
+    assert.ok(await p.locator('#dialog.big').isVisible(), '다른 창의 모양은 그대로다');
     return errors;
   },
   async '복기: 수를 넘겨도 스크롤과 포커스가 그대로고, 방향키로도 넘어간다'() {

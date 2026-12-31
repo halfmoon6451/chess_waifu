@@ -117,6 +117,7 @@ export function newEvents(id, firstWin = false) {
   const c = charState(id);
   const keys = firstWin ? ['firstWin'] : [];
   for (let s = 2; s <= stageOf(c.affection); s++) keys.push(String(s));
+  if (c.affection >= RULES.max) keys.push('ending');
   const out = keys.filter((k) => !c.seen.includes(k));
   c.seen.push(...out);
   return out;

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { Chess } from '../vendor/chess.js/chess.js';
 import { bookMove, openingName, REPERTOIRE } from '../src/openings.js';
 import { chooseMove, hangsQueen, moveLoss, pickHumanlike } from '../src/bot.js';
-import { byId, CHARACTERS, line } from '../src/characters.js';
+import { byId, CHARACTERS, EVENTS, line } from '../src/characters.js';
 import { cpToWin } from '../src/engine.js';
 import { analysePosition, isGood, knownWin, lessonOf, mistakeKind, pickScenes, sceneFacts } from '../src/analysis.js';
 import { brief, mentionedGame, recent, reviewPrompt, systemPrompt } from '../src/chat.js';
@@ -199,4 +199,18 @@ test('잡은 기물과 점수 차이', () => {
   assert.deepEqual(material(after('e4 a6 e5 d5 exd6')).w, { taken: ['p'], lead: 1 });
   // 승격: 잡은 기물 10점에, 폰이 퀸이 되어 8점을 더한다
   assert.deepEqual(material(after('a4 b5 axb5 a6 bxa6 Bb7 axb7 h6 bxa8=Q')).w, { taken: ['r', 'b', 'p', 'p'], lead: 18 });
+});
+
+test('진엔딩은 호감도 200에 처음 도달했을 때 한 번만 열린다', async () => {
+  const { addAffection, newEvents } = await import('../src/store.js?ending');
+  for (const { id } of CHARACTERS) {
+    assert.equal(EVENTS[id].ending.length, 3);
+    addAffection(id, 199);
+    assert.deepEqual(newEvents(id), ['2', '3', '4', '5']);
+    addAffection(id, 1);
+    assert.deepEqual(newEvents(id), ['ending']);
+    addAffection(id, -1);
+    addAffection(id, 6);
+    assert.deepEqual(newEvents(id), []);
+  }
 });

@@ -176,6 +176,27 @@ const checks = {
     assert.equal((await saved(p)).current.color, 'w');
     return errors;
   },
+  async '진엔딩: 호감도 200에 한 번 열리고, 지난 이벤트에서 다시 볼 수 있다'() {
+    const all = [];
+    for (const [id, name, text] of [['haru', '하루', '우리 셋이서 두는 날'], ['yuna', '유나', '이제 이 카페'], ['bobby', '바비', '기보 노트 맨 앞에']]) {
+      const { p, errors } = await open(base({ chars: { [id]: { affection: 199, seen: ['firstWin', '2', '3', '4', '5'] } } }));
+      await talk(p, id);
+      await say(p, '안녕');
+      await p.getByText(`${name}: 진엔딩`).waitFor();
+      assert.ok(await p.locator('#dialog').getByText(text).isVisible());
+      await shot(p, `ending-${id}`);
+      await p.click('#dialog button');
+      await say(p, '또 안녕');
+      await p.waitForFunction(() => document.querySelectorAll('.log .me').length === 2);
+      await sleep(500);
+      assert.equal(await p.locator('#dialog').isVisible(), false, '다시 열리지 않는다');
+      await p.click('button:has-text("지난 이벤트")');
+      await p.click('#dialog button:has-text("진엔딩")');
+      await p.locator('#dialog').getByText(text).waitFor();
+      all.push(...errors);
+    }
+    return all;
+  },
   async '복기: 수를 넘겨도 스크롤과 포커스가 그대로고, 방향키로도 넘어간다'() {
     const { p, errors } = await open(base({ games: [played] }), { ready: false });
     await nav(p, '기록');

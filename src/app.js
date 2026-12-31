@@ -171,7 +171,8 @@ function openChat(id) {
   go('chat');
 }
 
-const eventTitle = (k) => (k === 'firstWin' ? '첫 승리' : `${RULES.stages[k - 1].name} 단계`);
+const EVENT_TITLES = { firstWin: '첫 승리', ending: '진엔딩' };
+const eventTitle = (k) => EVENT_TITLES[k] ?? `${RULES.stages[k - 1].name} 단계`;
 const showEvent = (c, k) => ask(`${c.name}: ${eventTitle(k)}`, [['닫기', true]], EVENTS[c.id][k].map((t) => h('p', {}, t)));
 
 async function openEvents(c, firstWin = false) {
